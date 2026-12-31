@@ -52,7 +52,17 @@ function icone(nom) {
   return svg;
 }
 
-const aller = (chemin) => { location.hash = chemin; };
+// L'adresse ne change jamais : sur iPhone, l'appli installée perd l'autorisation de la caméra quand elle change.
+// L'écran est gardé dans l'historique du navigateur, donc le retour en arrière marche.
+const ADRESSE = location.pathname + location.search;
+const cheminActuel = () => history.state?.chemin ?? '#/scan';
+function aller(chemin) {
+  if (chemin !== cheminActuel()) history.pushState({ chemin }, '');
+  router();
+}
+function lireAdresse() {
+  if (location.hash) history.replaceState({ chemin: location.hash }, '', ADRESSE);
+}
 const nomCategorie = (id) => CATEGORIES.find((c) => c.id === id).nom;
 const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const enMinuscules = (t) => (/^E ?\d/i.test(t) ? t.toUpperCase() : t.toLowerCase());
@@ -66,6 +76,11 @@ const PRECIS = {
 function nomPrecis({ cat, ingredients }) {
   const noms = ingredients.map((i) => PRECIS[cat]?.find(([motif]) => motif.test(i))?.[1]);
   return noms.length && noms.every(Boolean) ? [...new Set(noms)].join(', ') : nomCategorie(cat).toLowerCase();
+}
+function appliquerFond() {
+  const sombre = stockage.lireSombre();
+  document.documentElement.dataset.theme = sombre ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]').content = sombre ? '#0f1f18' : '#f7f0e0';
 }
 const marque = () => h('p', { classe: 'marque' }, 'Meatless');
 
@@ -130,6 +145,10 @@ function ecranChoix(premier) {
     h('input', { type: 'checkbox', checked: choix.strict, onchange: (e) => { choix.strict = e.target.checked; enregistrer(); } }),
     h('span', {}, h('span', { classe: 'case-nom' }, 'Être strict sur les traces'), h('span', { classe: 'detail' }, '« Peut contenir des traces de lait » devient rouge')));
 
+  const sombre = h('label', { classe: 'case' },
+    h('input', { type: 'checkbox', checked: stockage.lireSombre(), onchange: (e) => { stockage.ecrireSombre(e.target.checked); appliquerFond(); } }),
+    h('span', {}, h('span', { classe: 'case-nom' }, 'Fond sombre'), h('span', { classe: 'detail' }, 'Plus doux pour les yeux le soir')));
+
   afficher(premier ? 'Bienvenue' : 'Mes choix',
     h('header', { classe: 'entete' },
       premier && marque(),
@@ -138,6 +157,7 @@ function ecranChoix(premier) {
     h('fieldset', { classe: 'profils' }, h('legend', { classe: 'cache' }, 'Profil'), profils),
     h('fieldset', { classe: 'cases' }, h('legend', {}, 'Je ne mange pas'), CATEGORIES.filter((c) => c.animal).map(ligne)),
     h('fieldset', { classe: 'cases' }, h('legend', {}, 'En option'), CATEGORIES.filter((c) => !c.animal).map(ligne), strict),
+    !premier && h('fieldset', { classe: 'cases' }, h('legend', {}, 'Affichage'), sombre),
     erreur,
     premier && h('div', { classe: 'pied' }, bouton('C’est parti', () => {
       if (!choix.evite.length) { erreur.textContent = 'Coche au moins une chose, sinon tout sera marqué OK.'; return; }
@@ -272,7 +292,7 @@ async function ecranProduit(id, scan) {
       }
       ancien = true;
     }
-    history.replaceState(null, '', `#/produit/${id}`);
+    history.replaceState({ chemin: `#/produit/${id}` }, '');
   }
   montrerProduit(fiche, ancien, scan);
 }
@@ -464,7 +484,7 @@ function router() {
   annonce.textContent = '';
   scanner?.arreter();
   scanner = null;
-  const [chemin, requete] = location.hash.slice(2).split('?');
+  const [chemin, requete] = cheminActuel().slice(2).split('?');
   const [page, id] = chemin.split('/').map(decodeURIComponent);
   const premier = !stockage.lireChoix();
   barre.hidden = premier;
@@ -482,12 +502,21 @@ function router() {
 }
 
 for (const lien of barre.querySelectorAll('a')) lien.prepend(icone(lien.dataset.icone));
-addEventListener('hashchange', router);
+addEventListener('popstate', () => { lireAdresse(); router(); });
+addEventListener('hashchange', () => { if (location.hash) { lireAdresse(); router(); } });
+document.addEventListener('click', (e) => {
+  const lien = e.target.closest?.('a[href^="#/"]');
+  if (!lien || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  aller(lien.getAttribute('href'));
+});
 document.addEventListener('visibilitychange', () => {
-  const surScan = !location.hash || location.hash === '#/' || location.hash === '#/scan';
+  const surScan = ['#/', '#/scan'].includes(cheminActuel());
   if (document.hidden) scanner?.arreter();
   else if (surScan && stockage.lireChoix()) router();
 });
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 navigator.storage?.persist?.().catch(() => {});
+appliquerFond();
+lireAdresse();
 router();

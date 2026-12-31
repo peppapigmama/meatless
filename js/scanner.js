@@ -5,6 +5,36 @@ const OPTIONS = { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: true, m
 const PAUSE_MS = 120;
 let chargement = null;
 
+// L'iPhone peut redemander l'autorisation à chaque ouverture de la caméra. On garde donc l'image
+// en pause quelques minutes entre deux écrans. Ailleurs, l'autorisation est retenue : on coupe tout.
+const GARDE_MS = 3 * 60 * 1000;
+let reserve = null;
+const couper = (flux) => flux.getTracks().forEach((t) => t.stop());
+
+function mettreEnReserve(flux) {
+  const [piste] = flux.getVideoTracks();
+  if (!('standalone' in navigator) || piste?.readyState !== 'live') { couper(flux); return; }
+  if (reserve) viderReserve();
+  piste.enabled = false;
+  reserve = { flux, fin: Date.now() + GARDE_MS, minuterie: setTimeout(viderReserve, GARDE_MS) };
+}
+function viderReserve() {
+  if (!reserve) return;
+  clearTimeout(reserve.minuterie);
+  couper(reserve.flux);
+  reserve = null;
+}
+function reprendreReserve() {
+  if (!reserve) return null;
+  const { flux, fin, minuterie } = reserve;
+  const [piste] = flux.getVideoTracks();
+  if (piste.readyState !== 'live' || Date.now() > fin) { viderReserve(); return null; }
+  clearTimeout(minuterie);
+  reserve = null;
+  piste.enabled = true;
+  return flux;
+}
+
 function chargerZxing() {
   chargement ??= new Promise((ok, echec) => {
     const s = document.createElement('script');
@@ -39,15 +69,34 @@ export class Scanner {
   async demarrer() {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('Caméra indisponible', 'NotSupportedError');
     this.actif = true;
+    const garde = reprendreReserve();
+    if (garde) {
+      if (await this.montrer(garde)) { this.boucler(); return; }
+      if (!this.actif) return;
+      couper(garde); // image restée noire : on en redemande une
+      this.flux = null;
+    }
     const flux = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
-    if (!this.actif) { flux.getTracks().forEach((t) => t.stop()); return; }
+    if (!this.actif) { mettreEnReserve(flux); return; }
     this.flux = flux;
     this.video.srcObject = flux;
     await this.video.play();
     this.boucler();
+  }
+
+  /** Affiche une image gardée en réserve. Renvoie false si elle ne repart pas vite. */
+  async montrer(flux) {
+    this.flux = flux;
+    this.video.srcObject = flux;
+    this.video.play().catch(() => {});
+    for (let i = 0; i < 15 && this.actif; i += 1) {
+      if (this.video.videoWidth && !this.video.paused && !this.piste.muted) return true;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return false;
   }
 
   async boucler() {
@@ -80,11 +129,12 @@ export class Scanner {
 
   get piste() { return this.flux?.getVideoTracks()[0]; }
   get aLampe() { return Boolean(this.piste?.getCapabilities?.().torch); }
-  lampe(allumee) { return this.piste.applyConstraints({ advanced: [{ torch: allumee }] }); }
+  lampe(allumee) { this.allumee = allumee; return this.piste.applyConstraints({ advanced: [{ torch: allumee }] }); }
 
   arreter() {
     this.actif = false;
-    this.flux?.getTracks().forEach((t) => t.stop());
+    if (this.allumee) this.lampe(false).catch(() => {});
+    if (this.flux) mettreEnReserve(this.flux);
     this.flux = null;
     this.video.srcObject = null;
   }

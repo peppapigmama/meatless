@@ -1,6 +1,7 @@
 // Tout est gardé sur le téléphone, rien n'est envoyé.
 const CLE_CHOIX = 'meatless.choix';
 const CLE_PRODUITS = 'meatless.produits';
+const CLE_SOMBRE = 'meatless.sombre';
 const MAX_HISTORIQUE = 300;
 
 function lire(cle, defaut) {
@@ -23,6 +24,9 @@ function ecrire(cle, valeur) {
 
 export const lireChoix = () => lire(CLE_CHOIX, null);
 export const ecrireChoix = (choix) => ecrire(CLE_CHOIX, choix);
+
+export const lireSombre = () => lire(CLE_SOMBRE, false);
+export const ecrireSombre = (oui) => ecrire(CLE_SOMBRE, oui);
 
 export const lireFiche = (id) => lire(CLE_PRODUITS, {})[id] ?? null;
 

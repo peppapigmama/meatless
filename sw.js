@@ -1,6 +1,6 @@
 // Garde l'appli sur le téléphone pour l'ouvrir sans réseau.
 // Changer VERSION à chaque mise en ligne, sinon les téléphones gardent l'ancienne.
-const VERSION = 'meatless-2';
+const VERSION = 'meatless-3';
 const VENDOR = 'meatless-vendor-1'; // lecteurs de code-barres et de texte : gros fichiers qui changent rarement
 const APPLI = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',

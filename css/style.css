@@ -9,7 +9,7 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --police: "Bricolage", system-ui, sans-serif;
   --fond: #f7f0e0;
   --surface: #fffaf0;
@@ -39,8 +39,8 @@
   --barre: calc(min(4.25rem, 21.5vw) + env(safe-area-inset-bottom));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+  color-scheme: dark;
     --fond: #0f1f18;
     --surface: #183026;
     --encre: #f5eedd;
@@ -55,7 +55,6 @@
     --marque-doute: #6b4f0a;
     --marque-trace: #34493f;
     --erreur: #ffab9c;
-  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
