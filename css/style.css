@@ -139,6 +139,7 @@ main:focus-visible { outline: none; }
 .pied .bouton { width: 100%; }
 .cases h2 + .detail, .cases .detail + .detail { margin-top: 0.5rem; }
 .cases ~ .note { margin-top: 2rem; }
+.cases ~ .note + .note { margin-top: 0.75rem; }
 
 /* Scan */
 .viseur { position: relative; aspect-ratio: 4 / 5; max-height: 62dvh; width: 100%; border-radius: calc(var(--rayon) * 1.4); overflow: hidden; background: var(--voile); color: var(--sur-voile); }

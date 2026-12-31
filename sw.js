@@ -1,6 +1,6 @@
 // Garde l'appli sur le téléphone pour l'ouvrir sans réseau.
 // Changer VERSION à chaque mise en ligne, sinon les téléphones gardent l'ancienne.
-const VERSION = 'meatless-3';
+const VERSION = 'meatless-4';
 const VENDOR = 'meatless-vendor-1'; // lecteurs de code-barres et de texte : gros fichiers qui changent rarement
 const APPLI = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
@@ -12,7 +12,8 @@ const LECTEUR = ['vendor/polices/bricolage.woff2', 'vendor/zxing/zxing.js', 'ven
 self.addEventListener('install', (e) => {
   e.waitUntil(Promise.all([
     caches.open(VERSION).then((c) => c.addAll(APPLI.map((u) => new Request(u, { cache: 'reload' })))),
-    caches.open(VENDOR).then((c) => c.addAll(LECTEUR)),
+    // Déjà sur le téléphone : inutile de retélécharger ces gros fichiers à chaque version.
+    caches.open(VENDOR).then((c) => Promise.all(LECTEUR.map(async (u) => (await c.match(u)) ?? c.add(u)))),
   ]).then(() => self.skipWaiting()));
 });
 

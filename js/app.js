@@ -149,6 +149,9 @@ function ecranChoix(premier) {
     h('input', { type: 'checkbox', checked: stockage.lireSombre(), onchange: (e) => { stockage.ecrireSombre(e.target.checked); appliquerFond(); } }),
     h('span', {}, h('span', { classe: 'case-nom' }, 'Fond sombre'), h('span', { classe: 'detail' }, 'Plus doux pour les yeux le soir')));
 
+  const version = h('p', { classe: 'note' });
+  if (!premier) afficherVersion(version);
+
   afficher(premier ? 'Bienvenue' : 'Mes choix',
     h('header', { classe: 'entete' },
       premier && marque(),
@@ -169,7 +172,8 @@ function ecranChoix(premier) {
       h('p', { classe: 'detail' }, 'Sur Android : ouvre la page dans Chrome, touche le menu, puis « Ajouter à l’écran d’accueil ».')),
     !premier && h('p', { classe: 'note' }, 'Meatless n’est pas fait pour les allergies. Les ingrédients viennent d’',
       h('a', { href: 'https://fr.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'),
-      ' et de ses bases sœurs pour les cosmétiques et les produits ménagers, remplies par des bénévoles (licence ODbL) : en cas de doute, l’étiquette a raison.'));
+      ' et de ses bases sœurs pour les cosmétiques et les produits ménagers, remplies par des bénévoles (licence ODbL) : en cas de doute, l’étiquette a raison.'),
+    !premier && version);
 }
 
 /* ---------- Scan ---------- */
@@ -477,9 +481,36 @@ function ecranHistorique(favoris) {
     }, 'bouton texte'));
 }
 
+/* ---------- Mises à jour ---------- */
+
+let installation = null;
+let nouvelleVersion = false; // prête, mais on attend de ne rien faire perdre pour recharger
+
+async function suivreMisesAJour() {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  const dejaInstallee = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!dejaInstallee || nouvelleVersion) return;
+    nouvelleVersion = true;
+    const enTrainDEcrire = !stockage.lireChoix() || cheminActuel().startsWith('#/texte') || document.getElementById('code')?.value;
+    if (!enTrainDEcrire) location.reload();
+  });
+  try {
+    installation = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    if (dejaInstallee) await installation.update();
+  } catch { /* sans réseau, on garde la version du téléphone */ }
+}
+
+async function afficherVersion(el) {
+  const noms = await globalThis.caches?.keys().catch(() => []) ?? [];
+  const numero = Math.max(0, ...noms.map((n) => Number(/^meatless-(\d+)$/.exec(n)?.[1] ?? 0)));
+  if (numero) el.textContent = `Version ${numero}`;
+}
+
 /* ---------- Navigation ---------- */
 
 function router() {
+  if (nouvelleVersion) { location.reload(); return; }
   passage += 1;
   annonce.textContent = '';
   scanner?.arreter();
@@ -513,9 +544,12 @@ document.addEventListener('click', (e) => {
 document.addEventListener('visibilitychange', () => {
   const surScan = ['#/', '#/scan'].includes(cheminActuel());
   if (document.hidden) scanner?.arreter();
-  else if (surScan && stockage.lireChoix()) router();
+  else {
+    installation?.update().catch(() => {});
+    if (surScan && stockage.lireChoix()) router();
+  }
 });
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+suivreMisesAJour();
 navigator.storage?.persist?.().catch(() => {});
 appliquerFond();
 lireAdresse();
