@@ -1,5 +1,6 @@
 // Analyse d'une liste d'ingrédients selon ce que la personne évite.
-import { CATEGORIES, CONNUS, PROFILS, REGLES, VEGETAUX_TROMPEURS } from './regles.js';
+import { connuCosmetique, listeCosmetique, REGLES_COSMETIQUE } from './cosmetique.js';
+import { CATEGORIES, CONNUS, MOT_CONNU, PROFILS, REGLES, VEGETAUX_TROMPEURS } from './regles.js';
 
 const ANIMALES = new Set(CATEGORIES.filter((c) => c.animal).map((c) => c.id));
 const TRACES_OFF = {
@@ -9,6 +10,7 @@ const TRACES_OFF = {
 const ANNONCE_TRACES = /\b(peu(t|vent) (aussi |egalement )?contenir|traces?|presence (eventuelle|possible|fortuite)|may contain|(fabrique|elabore|produit|conditionne)e?s? dans un)\b/;
 const TITRE = /^(ingredients?|composition|liste des ingredients)\b/;
 // Petites phrases d'étiquette qui ne sont pas des ingrédients.
+const NOTE_COSMETIQUE = /hors de portee|precaution|www|consult|made in|medecin|allergique|du total|ingredients (sont|issus)|\bcas\b|^ce \d/;
 const NOTE = /^(en g |pour 100|(produits?|ingredients?) (issus?|bio)|issus? d|pourcentages? |teneur )/;
 
 export function normaliser(texte) {
@@ -28,7 +30,7 @@ export function normaliser(texte) {
 export function decouper(texte) {
   const propre = String(texte ?? '')
     .replace(/_/g, '')
-    .replace(/&quot;?/g, '"').replace(/&amp;/g, '&').replace(/&#0?39;/g, "'")
+    .replace(/&quot;?/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#0?39;/g, "'")
     .replace(/([a-zà-ÿ])-\s*\n\s*([a-zà-ÿ])/g, '$1$2')
     .replace(/\s+/g, ' ')
     .replace(/([^\s.,;:([])\s+(?=(peut|peuvent|may) (aussi |également )?cont)/gi, '$1\u0001')
@@ -64,17 +66,21 @@ function retirerVegetaux(norme) {
 }
 
 /** Règles qui s'appliquent à un ingrédient. `suite` est la parenthèse qui le suit, s'il y en a une. */
-function chercher(norme, suite = '') {
-  const nettoye = retirerVegetaux(norme);
-  return REGLES.filter((r) => {
+function chercher(norme, suite = '', cosmetique = false) {
+  // Liste sans virgules : un mot végétal plus loin ne doit pas lever le doute sur un autre ingrédient.
+  const colle = cosmetique && norme.split(' ').length > 8;
+  const nettoye = cosmetique ? norme : retirerVegetaux(norme);
+  return (cosmetique ? REGLES_COSMETIQUE : REGLES).filter((r) => {
     if (!r.motif.test(r.brut ? norme : nettoye)) return false;
+    if (colle) return true;
     if (r.sauf && r.sauf.test(norme)) return false;
     return !(r.leve && (r.leve.test(norme) || r.leve.test(suite)));
   });
 }
 
 /** Vrai si l'ingrédient est dans le lexique, ou si c'est une expression végétale connue (« crème de tartre »). */
-function estConnu(norme) {
+function estConnu(norme, cosmetique = false) {
+  if (cosmetique) return connuCosmetique(norme, MOT_CONNU);
   return CONNUS.test(norme) || /\bveget(al|ale|ales|aux)\b/.test(norme) || retirerVegetaux(norme) !== norme;
 }
 
@@ -93,10 +99,12 @@ function aplatir(liste, sortie = []) {
 /** Tous les constats possibles sur un produit, sans tenir compte des choix de la personne. */
 export function inspecter(produit) {
   const morceaux = decouper(produit.texte);
+  const cosmetique = listeCosmetique(normaliser(produit.texte), produit.type);
+  let selonTeinte = false; // « may contain » sur un maquillage : des colorants présents dans certaines teintes
   const constats = [];
   const inconnus = [];
   const ajouter = (cat, niveau, ingredient, raison) => {
-    const nom = ingredient.trim();
+    const nom = ingredient.replace(/^\s*(moins de |[<>]\s*)?\d[\d.,]*\s*(-\s*<?\s*\d[\d.,]*\s*)?%\s*/i, '').trim() || ingredient.trim();
     const deja = constats.find((c) => c.cat === cat && c.niveau === niveau && c.raison === raison);
     if (!deja) constats.push({ cat, niveau, raison, ingredients: [nom] });
     else if (!deja.ingredients.some((i) => normaliser(i) === normaliser(nom))) deja.ingredients.push(nom);
@@ -104,25 +112,30 @@ export function inspecter(produit) {
 
   morceaux.forEach((m, i) => {
     m.cats = [];
+    if (cosmetique) {
+      m.trace = false;
+      if (/\+\s*\/\s*-|may contain|peut contenir/i.test(m.texte)) selonTeinte = true;
+    }
     if (!m.norme || TITRE.test(m.norme)) return;
     const suite = /[([:]/.test(m.sep) ? morceaux[i + 1]?.norme ?? '' : '';
-    const regles = chercher(m.norme, suite);
+    const regles = chercher(m.norme, suite, cosmetique);
     const surs = new Set(regles.filter((r) => r.sur === 'oui').map((r) => r.cat));
     for (const r of regles) {
       if (r.sur === 'doute' && (surs.has(r.cat) || m.trace)) continue;
-      const niveau = m.trace ? 'trace' : r.sur;
+      const niveau = m.trace ? 'trace' : selonTeinte ? 'doute' : r.sur;
       m.cats.push({ cat: r.cat, niveau });
-      ajouter(r.cat, niveau, m.trace ? nomTrace(m.texte) : m.texte, m.trace ? 'Traces possibles, signalées par le fabricant.' : r.raison);
+      ajouter(r.cat, niveau, m.trace ? nomTrace(m.texte) : m.texte, m.trace ? 'Traces possibles, signalées par le fabricant.' : selonTeinte && r.sur === 'oui' ? `${r.raison} Présent selon la teinte ou la version.` : r.raison);
     }
     const annonceUneListe = /[([:]/.test(m.sep);
-    if (!regles.length && !m.trace && !annonceUneListe && !estVide(m.norme) && !NOTE.test(m.norme) && !estConnu(m.norme)) {
+    if (!regles.length && !m.trace && !annonceUneListe && !estVide(m.norme) && !NOTE.test(m.norme) && !(cosmetique && NOTE_COSMETIQUE.test(m.norme)) && !estConnu(m.norme, cosmetique)) {
       m.inconnu = true;
       inconnus.push(m.texte.trim());
     }
   });
 
   // Données déjà triées par Open Food Facts : elles complètent le texte.
-  const feuilles = aplatir(produit.ingredients);
+  // Pas pour un cosmétique : la base y confond parfois des noms latins avec des aliments.
+  const feuilles = cosmetique ? [] : aplatir(produit.ingredients);
   const certain = new Set(constats.filter((c) => c.niveau === 'oui').map((c) => c.cat));
   const vusOff = [];
   for (const f of feuilles) {
@@ -153,7 +166,7 @@ export function inspecter(produit) {
     }
   }
 
-  return { morceaux, constats, inconnus: [...new Set(restants)], sansListe: !morceaux.length && !feuilles.length };
+  return { morceaux, constats, inconnus: [...new Set(restants)], cosmetique, sansListe: morceaux.every((m) => estVide(m.norme)) && feuilles.every((f) => estVide(normaliser(f.text ?? f.id))) };
 }
 
 function nomTrace(texte) {
@@ -192,6 +205,7 @@ export function analyser(produit, choix) {
     inconnus: pourMoi.inconnus,
     morceaux: vue.morceaux,
     sansListe: vue.sansListe,
+    cosmetique: vue.cosmetique || produit.type === 'beauty' || produit.type === 'product',
     vegan: badge[juger(vue, labels, PROFILS.vegan.evite).verdict],
     vegetarien: badge[juger(vue, labels, PROFILS.vegetarien.evite).verdict],
   };

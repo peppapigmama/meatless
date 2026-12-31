@@ -126,3 +126,46 @@ test('clé de contrôle des codes-barres', () => {
 test('le découpage garde les décimales', () => {
   assert.deepEqual(decouper('cacao 7,4%, sel').map((m) => m.texte.trim()), ['cacao 7,4%', 'sel']);
 });
+
+const cosmo = (texte, choix = vegan, reste = {}) => pour(`Aqua, Parfum, ${texte}`, choix, { type: 'beauty', ...reste });
+
+test('cosmétique : les ingrédients animaux sont trouvés sous leur nom latin ou anglais', () => {
+  const attendu = {
+    'Cera Alba': 'miel', Mel: 'miel', 'PEG-75 Lanolin': 'miel', 'Lanolin Alcohol': 'miel', 'CI 75470': 'insectes', Carmine: 'insectes', 'Hydrolyzed Silk': 'insectes', Shellac: 'insectes',
+    'Sodium Tallowate': 'viande', 'Hydrolyzed Keratin': 'viande', 'Soluble Collagen': 'viande', 'Snail Secretion Filtrate': 'mer', 'Caprae Lac': 'lait', 'Hydrolyzed Milk Protein': 'lait', 'Goat Milk': 'lait',
+    'Egg Yolk Extract': 'oeufs', 'Marine Collagen': 'poisson', 'Lait d’ânesse': 'lait', Gelatin: 'gelatine',
+  };
+  for (const [t, cat] of Object.entries(attendu)) {
+    const r = cosmo(t);
+    assert.equal(r.verdict, 'non', t);
+    assert.ok(cats(r, 'oui').includes(cat), `${t} : ${cats(r, 'oui')}`);
+  }
+  assert.equal(cosmo('Cera Alba', vege).verdict, 'ok');
+});
+
+test('cosmétique : les noms végétaux ou de synthèse ne bloquent pas', () => {
+  for (const t of ['Butyrospermum Parkii Butter', 'Cocos Nucifera Oil', 'Cetearyl Alcohol', 'Avena Sativa Kernel Extract', 'Glycine Soja Oil', 'Sodium Laureth Sulfate', 'Lactic Acid', 'Caprylic/Capric Triglyceride', 'CI 77891', 'Synthetic Beeswax', 'Cocos Nucifera Milk', '1,2-Hexanediol']) {
+    const r = cosmo(t);
+    assert.equal(r.verdict, 'ok', `${t} ${JSON.stringify(r.constats)} ${r.inconnus}`);
+  }
+});
+
+test('cosmétique : corps gras, savon et mots mal lus restent à vérifier', () => {
+  for (const t of ['Glycerin', 'Stearic Acid', 'Glyceryl Stearate', 'Squalane', 'savon', 'agents de surface anioniques', 'Gtycergn']) assert.equal(cosmo(t).verdict, 'doute', t);
+  assert.equal(cosmo('Vegetable Glycerin').verdict, 'ok');
+  assert.equal(cosmo('Glycerin, Stearic Acid', vegan, { labels: ['en:vegan'] }).verdict, 'ok');
+  // Liste recopiée sans virgules : l'huile de coco ne lève pas le doute sur le stéarate.
+  assert.equal(pour('AQUA PARFUM COCOS NUCIFERA OIL GLYCERYL STEARATE LIMONENE LINALOOL GERANIOL', vegan, { type: 'beauty' }).verdict, 'doute');
+});
+
+test('cosmétique : « may contain » veut dire selon la teinte, pas une trace', () => {
+  const r = cosmo('Mica, [+/- May Contain: CI 77491, CI 75470]');
+  assert.equal(r.verdict, 'doute');
+  assert.deepEqual(cats(r, 'doute'), ['insectes']);
+});
+
+test('un aliment mal rangé dans les cosmétiques garde les règles des aliments', () => {
+  assert.equal(pour('farine de blé, beurre, arômes', vegan, { type: 'beauty' }).verdict, 'non');
+  assert.equal(pour('eau, sucre, arômes', vegan, { type: 'product' }).verdict, 'doute');
+  assert.equal(pour('0639312644').sansListe, true);
+});

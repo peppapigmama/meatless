@@ -57,7 +57,8 @@ export class Scanner {
       const code = image ? await lireImage(image) : null;
       // Deux lectures identiques de suite évitent d'ouvrir le mauvais produit.
       if (this.actif && code && code === precedent) {
-        this.arreter();
+        this.actif = false; // l'image reste figée le temps du signal « Trouvé »
+        this.video.pause();
         this.surCode(code);
         return;
       }

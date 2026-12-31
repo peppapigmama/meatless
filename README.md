@@ -1,6 +1,6 @@
 # Meatless
 
-Appli web qui scanne un produit alimentaire et dit s'il contient ce que tu ne manges pas.
+Appli web qui scanne un aliment, un cosmétique ou un produit ménager et dit s'il contient ce que tu ne manges pas.
 Elle marche sur iPhone et Android, sans store et sans compte. Les choix et l'historique restent sur le téléphone.
 
 ## L'essayer sur un ordinateur
@@ -22,8 +22,9 @@ node --test test/analyse.test.mjs
 ## Les fichiers
 
 - `js/regles.js` : les mots à reconnaître, les additifs et les profils. C'est ici qu'on ajoute un ingrédient.
+- `js/cosmetique.js` : la même chose pour les cosmétiques et les produits ménagers (noms latins et anglais).
 - `js/analyse.js` : découpe la liste et décide vert, rouge ou orange.
-- `js/produits.js` : cherche le produit dans Open Food Facts.
+- `js/produits.js` : cherche le produit dans Open Food Facts, Open Beauty Facts et Open Products Facts.
 - `js/scanner.js` et `js/lecture.js` : lecture du code-barres et de la photo, sur le téléphone.
 - `js/stockage.js` : choix, historique et favoris, gardés sur le téléphone.
 - `sw.js` : ouverture sans réseau. **Changer `VERSION` à chaque mise en ligne.**
@@ -34,3 +35,5 @@ node --test test/analyse.test.mjs
 - Les données viennent d'[Open Food Facts](https://fr.openfoodfacts.org) (licence ODbL), une base remplie par des bénévoles.
 - La base limite le nombre de recherches par minute.
 - L'appli n'est pas prévue pour les allergies.
+- Pour les cosmétiques, elle regarde les ingrédients, pas les tests sur les animaux ni la composition du parfum.
+- Beaucoup de produits ménagers n'ont pas de liste d'ingrédients dans la base.

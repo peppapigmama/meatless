@@ -1,6 +1,7 @@
-// Recherche d'un produit dans Open Food Facts (base ouverte, licence ODbL).
+// Recherche d'un produit dans Open Food Facts et ses bases sœurs : Open Beauty Facts et Open Products Facts (licence ODbL).
+// Avec product_type=all, le serveur renvoie lui-même vers la bonne base.
 const ADRESSE = 'https://world.openfoodfacts.org/api/v2/product/';
-const CHAMPS = 'code,product_name,product_name_fr,brands,quantity,image_front_small_url,ingredients_text,ingredients_text_fr,ingredients,traces_tags,labels_tags';
+const CHAMPS = 'code,product_type,product_name,product_name_fr,brands,quantity,image_front_small_url,ingredients_text,ingredients_text_fr,ingredients,traces_tags,labels_tags';
 const DELAI_MS = 10000;
 
 export class HorsLigne extends Error {}
@@ -32,6 +33,7 @@ export function depuisOff(code, p) {
     ingredients: alleger(p.ingredients),
     traces: p.traces_tags ?? [],
     labels: p.labels_tags ?? [],
+    type: p.product_type ?? 'food',
     source: 'off',
   };
 }
@@ -41,7 +43,7 @@ export async function chercherProduit(code) {
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), DELAI_MS);
   try {
-    const reponse = await fetch(`${ADRESSE}${encodeURIComponent(code)}.json?lc=fr&fields=${CHAMPS}`, { signal: arret.signal });
+    const reponse = await fetch(`${ADRESSE}${encodeURIComponent(code)}.json?product_type=all&lc=fr&fields=${CHAMPS}`, { signal: arret.signal });
     if (reponse.status === 404) return null;
     if (reponse.status === 429) throw new TropDeDemandes('Trop de demandes');
     if (!reponse.ok) throw new HorsLigne(`Réponse ${reponse.status}`);

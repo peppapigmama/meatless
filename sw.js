@@ -1,10 +1,10 @@
 // Garde l'appli sur le téléphone pour l'ouvrir sans réseau.
 // Changer VERSION à chaque mise en ligne, sinon les téléphones gardent l'ancienne.
-const VERSION = 'meatless-1';
+const VERSION = 'meatless-2';
 const VENDOR = 'meatless-vendor-1'; // lecteurs de code-barres et de texte : gros fichiers qui changent rarement
 const APPLI = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/analyse.js', 'js/regles.js', 'js/produits.js', 'js/stockage.js', 'js/scanner.js', 'js/lecture.js',
+  'js/app.js', 'js/analyse.js', 'js/regles.js', 'js/cosmetique.js', 'js/produits.js', 'js/stockage.js', 'js/scanner.js', 'js/lecture.js',
   'icones/icone-180.png', 'icones/icone-192.png',
 ];
 const LECTEUR = ['vendor/polices/bricolage.woff2', 'vendor/zxing/zxing.js', 'vendor/zxing/zxing_reader.wasm'];

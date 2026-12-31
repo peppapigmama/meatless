@@ -7,10 +7,10 @@ export const CATEGORIES = [
   { id: 'mer', nom: 'Fruits de mer', detail: 'Crevettes, crabe, moules, calamar', animal: true },
   { id: 'lait', nom: 'Lait', detail: 'Beurre, crème, fromage, lactosérum', animal: true },
   { id: 'oeufs', nom: 'Œufs', detail: 'Blanc, jaune, lysozyme (E1105)', animal: true },
-  { id: 'miel', nom: 'Miel, cire et lanoline', detail: 'Miel, cire d’abeille (E901), vitamine D3', animal: true },
+  { id: 'miel', nom: 'Miel, cire et lanoline', detail: 'Cire d’abeille (E901), vitamine D3, laine', animal: true },
   { id: 'gelatine', nom: 'Gélatine', detail: 'Peau et os de porc, de bœuf ou de poisson', animal: true },
   { id: 'presure', nom: 'Présure', detail: 'Enzyme d’estomac de veau, dans des fromages', animal: true },
-  { id: 'insectes', nom: 'Colorants et additifs d’insectes', detail: 'Carmin (E120), gomme-laque (E904)', animal: true },
+  { id: 'insectes', nom: 'Colorants et additifs d’insectes', detail: 'Carmin (E120), gomme-laque (E904), soie', animal: true },
   { id: 'palme', nom: 'Huile de palme', detail: 'Végétale, à éviter si tu le souhaites', animal: false },
   { id: 'alcool', nom: 'Alcool', detail: 'Vin, rhum, liqueur dans la recette', animal: false },
 ];
@@ -22,7 +22,7 @@ export const PROFILS = {
   vegan: { nom: 'Vegan', detail: 'Rien qui vienne d’un animal', evite: VEGAN },
   vegetarien: { nom: 'Végétarien', detail: 'Ni viande ni poisson', evite: VEGETARIEN },
   pescetarien: { nom: 'Pescétarien', detail: 'Pas de viande, mais du poisson', evite: ['viande', 'gelatine', 'presure', 'insectes'] },
-  perso: { nom: 'Personnalisé', detail: 'Tu coches tout toi-même', evite: [] },
+  perso: { nom: 'Personnalisé', detail: 'Tu choisis chaque case', evite: [] },
 };
 
 const mots = (liste) => new RegExp(`\\b(${liste.join('|')})\\b`);
@@ -87,7 +87,7 @@ export const REGLES = [
 ];
 
 // Mots courants d'origine végétale ou minérale : l'ingrédient est reconnu et ne pose pas de question.
-export const CONNUS = new RegExp(`\\b(${[
+const MOTS_CONNUS = [
   'eaux?', 'water', 'sels?', 'salt', 'sucres?', 'sugar', 'cassonade', 'sirops?', 'syrup', 'glucose', 'fructose', 'dextrose', 'saccharose', 'maltodextrines?', 'maltose', 'malt', 'melasse', 'caramel', 'inuline', 'stevia', 'steviol', 'sucralose', 'aspartame', 'acesulfame', 'saccharine', 'erythritol', 'xylitol', 'maltitol', 'sorbitol', 'isomalt',
   'farines?', 'flour', 'bles?', 'wheat', 'froment', 'seigle', 'orge', 'avoine', 'oats?', 'epeautre', 'sarrasin', 'quinoa', 'boulgour', 'millet', 'mais', 'corn', 'riz', 'rice', 'semoules?', 'sons?', 'gluten', 'amidons?', 'starch', 'fecules?', 'tapioca', 'manioc', 'cereales?', 'levures?', 'yeast', 'levain', 'chapelure', 'fibres?', 'germes?', 'pates?', 'pain',
   'huiles?', 'oil', 'margarine', 'graisses? vegetales?', 'matieres? grasses? vegetales?', 'olives?', 'tournesol', 'sunflower', 'colza', 'rapeseed', 'soja', 'soya', 'soy', 'palme', 'palm', 'coco', 'coprah', 'karite', 'sesame', 'lin', 'chia', 'courges?', 'pavot', 'graines?', 'seeds?',
@@ -99,4 +99,6 @@ export const CONNUS = new RegExp(`\\b(${[
   'acidifiants?', 'acides? (citrique|ascorbique|malique|lactique|tartrique|phosphorique|acetique|sorbique|folique|pantothenique)', 'citric acid', 'antioxydants?', 'conservateurs?', 'emulsifiants?', 'stabilisants?', 'epaississants?', 'gelifiants?', 'colorants?', 'edulcorants?', 'correcteurs?', 'agents?', 'poudres? a lever', 'poudre a lever', 'exhausteurs?', 'pectines?', 'agar', 'carraghenanes?', 'alginates?', 'xanthane', 'guar', 'caroube', 'gomme arabique', 'cellulose', 'methylcellulose', 'psyllium', 'konjac',
   'bicarbonates?', 'carbonates?', 'phosphates?', 'diphosphates?', 'polyphosphates?', 'citrates?', 'chlorures?', 'sulfates?', 'sulfites?', 'sorbates?', 'benzoates?', 'nitrites?', 'nitrates?', 'ascorbates?', 'lactates?', 'acetates?', 'gluconates?', 'glutamates?', 'dioxyde', 'anhydride', 'gaz', 'azote', 'silice', 'calcium', 'sodium', 'potassium', 'magnesium', 'fer', 'zinc', 'iode', 'selenium', 'minerals?', 'mineraux', 'vitamines?( [abcek][0-9]*)?', 'niacine', 'thiamine', 'riboflavine', 'biotine', 'taurine', 'cafeine', 'caffeine', 'carotenes?', 'carotenoides?', 'lycopene', 'anthocyanes?', 'chlorophylles?', 'rocou', 'lutein[e]?', 'charbon', 'proteines? (de |d\')?(pois|soja|ble|riz|feve|lupin|tournesol|chanvre|pomme|vegetales?)', 'extraits? (de |d\')?(malt|levure|plantes?|epices?|romarin)',
   'e1[0-7][0-9][a-f]?', 'e2[0-9]{2}', 'e30[0-3]', 'e30[5-9]', 'e3[1-9][0-9][a-c]?', 'e4[01][0-9][a]?', 'e42[015]', 'e44[0-6]', 'e450', 'e451', 'e452', 'e46[0-9]', 'e5[0-3][0-9]', 'e55[0-9]', 'e57[4-9]', 'e62[0-5]', 'e9[3-6][0-9][a-e]?', 'e14[0-9]{2}', 'e1200',
-].join('|')})\\b`);
+].join('|');
+export const CONNUS = new RegExp(`\\b(${MOTS_CONNUS})\\b`);
+export const MOT_CONNU = new RegExp(`^(${MOTS_CONNUS})$`);

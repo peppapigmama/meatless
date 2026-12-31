@@ -22,6 +22,7 @@ const ICONES = {
   doute: 'M8 8.5a4 4 0 1 1 5.6 3.7c-1 .5-1.6 1.2-1.6 2.3M12 19v.1',
   coeur: 'M12 20 4.5 12.4a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z',
   scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8.5v7M12 8.5v7M16 8.5v7',
+  reseau: 'M4 9.5a12 12 0 0 1 16 0M7.5 13.2a7 7 0 0 1 9 0M12 17.5v.1M4 20 20 4',
   liste: 'M8 6h12M8 12h12M8 18h12M4 6v.1M4 12v.1M4 18v.1',
   reglages: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5',
 };
@@ -54,6 +55,19 @@ function icone(nom) {
 const aller = (chemin) => { location.hash = chemin; };
 const nomCategorie = (id) => CATEGORIES.find((c) => c.id === id).nom;
 const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const enMinuscules = (t) => (/^E ?\d/i.test(t) ? t.toUpperCase() : t.toLowerCase());
+// Une étiquette écrite tout en majuscules est pénible à lire : on garde seulement les sigles.
+const adoucir = (t) => (/[a-zà-ÿ]/.test(t) || t.length < 4 || /^E ?-?\d/.test(t) ? t : t.toLowerCase().replace(/\b(ci|peg|ppg|edta|bht|bha|pvp)\b/g, (m) => m.toUpperCase()));
+// Ces cases regroupent plusieurs choses : on nomme celle qui est vraiment dans le produit.
+const PRECIS = {
+  miel: [[/\b(cire|cera|bees ?wax|e ?-?901)\b/i, 'cire d’abeille'], [/lanol|laneth|wool|laine|e ?-?913/i, 'lanoline'], [/vitamine|cholecalciferol/i, 'vitamine D3'], [/\b(miels?|mel|honey|hydromel)\b/i, 'miel'], [/propolis/i, 'propolis'], [/gel[ée]e royale|royal jelly/i, 'gelée royale']],
+  insectes: [[/carmin|cochen|cochin|e ?-?120\b|75470/i, 'carmin'], [/laque|shellac|e ?-?904/i, 'gomme-laque'], [/silk|serici|soie|fibroin|serica/i, 'soie']],
+};
+function nomPrecis({ cat, ingredients }) {
+  const noms = ingredients.map((i) => PRECIS[cat]?.find(([motif]) => motif.test(i))?.[1]);
+  return noms.length && noms.every(Boolean) ? [...new Set(noms)].join(', ') : nomCategorie(cat).toLowerCase();
+}
+const marque = () => h('p', { classe: 'marque' }, 'Meatless');
 
 function afficher(titre, ...contenu) {
   document.title = `${titre} · Meatless`;
@@ -68,8 +82,8 @@ function dire(texte) {
   dire.minuterie = setTimeout(() => { annonce.textContent = ''; }, 5000);
 }
 
-function message(titre, texte, ...actions) {
-  return h('section', { classe: 'message' }, h('h1', {}, titre), h('p', {}, texte), h('div', { classe: 'actions' }, ...actions));
+function message(nomIcone, titre, texte, ...actions) {
+  return h('section', { classe: 'message' }, h('div', { classe: 'message-icone' }, icone(nomIcone)), h('h1', {}, titre), h('p', {}, texte), h('div', { classe: 'actions' }, ...actions));
 }
 
 const bouton = (texte, onclick, classe = 'bouton') => h('button', { type: 'button', classe, onclick }, texte);
@@ -118,8 +132,9 @@ function ecranChoix(premier) {
 
   afficher(premier ? 'Bienvenue' : 'Mes choix',
     h('header', { classe: 'entete' },
+      premier && marque(),
       h('h1', {}, premier ? 'Qu’est-ce que tu ne manges pas ?' : 'Mes choix'),
-      h('p', {}, premier ? 'Choisis un profil, puis ajuste. Tu pourras tout changer plus tard.' : 'Chaque changement est enregistré tout de suite.')),
+      h('p', {}, premier ? 'Choisis un profil, puis ajuste. Ça compte aussi pour les cosmétiques et les produits ménagers.' : 'Chaque changement est enregistré tout de suite.')),
     h('fieldset', { classe: 'profils' }, h('legend', { classe: 'cache' }, 'Profil'), profils),
     h('fieldset', { classe: 'cases' }, h('legend', {}, 'Je ne mange pas'), CATEGORIES.filter((c) => c.animal).map(ligne)),
     h('fieldset', { classe: 'cases' }, h('legend', {}, 'En option'), CATEGORIES.filter((c) => !c.animal).map(ligne), strict),
@@ -129,9 +144,12 @@ function ecranChoix(premier) {
       if (!stockage.ecrireChoix(choix)) { erreur.textContent = 'Ton téléphone refuse d’enregistrer. Quitte la navigation privée et réessaie.'; return; }
       aller('#/scan');
     })),
+    !premier && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && h('section', { classe: 'cases' }, h('h2', {}, 'Garder Meatless sur ton téléphone'),
+      h('p', { classe: 'detail' }, 'Sur iPhone : ouvre la page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».'),
+      h('p', { classe: 'detail' }, 'Sur Android : ouvre la page dans Chrome, touche le menu, puis « Ajouter à l’écran d’accueil ».')),
     !premier && h('p', { classe: 'note' }, 'Meatless n’est pas fait pour les allergies. Les ingrédients viennent d’',
       h('a', { href: 'https://fr.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'),
-      ', une base remplie par des bénévoles (licence ODbL) : en cas de doute, l’étiquette a raison.'));
+      ' et de ses bases sœurs pour les cosmétiques et les produits ménagers, remplies par des bénévoles (licence ODbL) : en cas de doute, l’étiquette a raison.'));
 }
 
 /* ---------- Scan ---------- */
@@ -148,11 +166,16 @@ function ecranScan() {
   const video = h('video', { muted: true, playsinline: '', 'aria-label': 'Image de la caméra' });
   const etat = h('p', { classe: 'viseur-texte', role: 'status' }, 'J’ouvre la caméra…');
   const lampe = h('button', { type: 'button', classe: 'lampe', hidden: true, 'aria-pressed': 'false' }, 'Lampe');
-  const viseur = h('div', { classe: 'viseur' }, video, h('div', { classe: 'cadre' }), etat, lampe);
-  const code = h('input', { id: 'code', inputmode: 'numeric', autocomplete: 'off', placeholder: '3017620422003', 'aria-describedby': 'code-erreur' });
+  const viseur = h('div', { classe: 'viseur' }, video, h('div', { classe: 'cadre' }, h('span'), h('span'), h('span'), h('span')), etat, lampe);
+  const code = h('input', { id: 'code', inputmode: 'numeric', autocomplete: 'off', placeholder: '13 chiffres', 'aria-describedby': 'code-erreur' });
   const erreur = h('p', { id: 'code-erreur', classe: 'erreur', role: 'alert' });
 
-  const trouver = (c) => { navigator.vibrate?.(60); aller(`#/produit/${c}?scan`); };
+  const trouver = (c) => {
+    navigator.vibrate?.(60); // l'iPhone ne vibre pas depuis une page web : le cadre vert fait le signal
+    viseur.classList.add('trouve');
+    etat.replaceChildren('Trouvé');
+    setTimeout(() => { if (moi === passage) aller(`#/produit/${c}?scan`); }, 280);
+  };
   const demarrer = async () => {
     scanner?.arreter();
     scanner = new Scanner(video, trouver);
@@ -202,7 +225,7 @@ function ecranScan() {
     } catch { erreur.textContent = 'Je n’arrive pas à lire cette photo.'; }
   });
 
-  afficher('Scanner', h('h1', { classe: 'cache' }, 'Scanner un produit'), viseur,
+  afficher('Scanner', h('h1', { classe: 'cache' }, 'Scanner un produit'), marque(), viseur,
     h('form', { classe: 'saisie-code', onsubmit: envoyer },
       h('label', { for: 'code' }, 'Ou tape le code'),
       h('div', { classe: 'rang' }, code, h('button', { type: 'submit', classe: 'bouton' }, 'Chercher')),
@@ -226,7 +249,7 @@ async function ecranProduit(id, scan) {
   let fiche = stockage.lireFiche(id);
   let ancien = false;
   if (!fiche || (scan && codeValide(id))) {
-    afficher('Recherche', h('section', { classe: 'attente', role: 'status' }, h('h1', {}, 'Je cherche ce produit…'), h('div', { classe: 'os' }), h('div', { classe: 'os court' })));
+    afficher('Recherche', h('section', { classe: 'attente', role: 'status' }, h('div', { classe: 'attente-tete' }, h('h1', {}, 'Je cherche…')), h('div', { classe: 'os court' }), h('div', { classe: 'os' })));
     try {
       const produit = await chercherProduit(id);
       if (moi !== passage) return;
@@ -235,7 +258,7 @@ async function ecranProduit(id, scan) {
         if (!stockage.garderFiche(produit)) dire('Historique non enregistré : la mémoire est pleine.');
         fiche = stockage.lireFiche(id) ?? { produit, favori: false, date: Date.now() };
       } else if (!fiche) {
-        afficher('Produit inconnu', message('Je ne connais pas ce produit', `Le code ${id} n’est pas dans la base. Prends la liste d’ingrédients en photo et je l’analyse.`,
+        afficher('Produit inconnu', message('doute', 'Je ne connais pas ce produit', `Le code ${id} n’est pas dans la base. Prends la liste d’ingrédients en photo et je l’analyse.`,
           bouton('Photo des ingrédients', () => aller(`#/texte/${id}`)), bouton('Scanner autre chose', () => aller('#/scan'), 'bouton second')));
         return;
       }
@@ -243,7 +266,7 @@ async function ecranProduit(id, scan) {
       if (moi !== passage) return;
       if (!fiche) {
         const cause = e instanceof TropDeDemandes ? 'La base limite le nombre de recherches. Attends une minute et réessaie' : 'Le réseau passe mal ici. Réessaie';
-        afficher('Pas de réseau', message('Pas de réponse', `, ou prends la liste d’ingrédients en photo : ça marche sans réseau.`,
+        afficher('Pas de réseau', message('reseau', 'Pas de réponse', `${cause}, ou prends la liste d’ingrédients en photo : ça marche sans réseau.`,
           bouton('Photo des ingrédients', () => aller(`#/texte/${id}`)), bouton('Réessayer', router, 'bouton second')));
         return;
       }
@@ -251,32 +274,37 @@ async function ecranProduit(id, scan) {
     }
     history.replaceState(null, '', `#/produit/${id}`);
   }
-  montrerProduit(fiche, ancien);
+  montrerProduit(fiche, ancien, scan);
 }
 
 function badge(nom, etat) {
-  const texte = { oui: nom, non: `Pas ${nom.toLowerCase()}`, incertain: `${nom} : pas sûr` }[etat];
-  return h('li', { classe: `badge ${etat}` }, icone(etat === 'incertain' ? 'doute' : etat), texte);
+  return h('li', { classe: `badge ${etat}` }, icone(etat === 'incertain' ? 'doute' : etat), etat === 'non' ? `Pas ${nom.toLowerCase()}` : nom,
+    etat === 'incertain' && h('span', { classe: 'cache' }, ', pas sûr'));
 }
 
 function resumer(r) {
-  if (r.sansListe) return 'La liste d’ingrédients manque dans la base.';
+  if (r.sansListe) return 'La liste d’ingrédients manque dans la base. Prends-la en photo sur l’emballage.';
   const forts = r.constats.filter((c) => c.compte);
   const cible = forts.filter((c) => c.niveau !== 'doute').length ? forts.filter((c) => c.niveau !== 'doute') : forts;
-  const noms = [...new Set(cible.map((c) => nomCategorie(c.cat).toLowerCase()))];
+  const noms = [...new Set(cible.map(nomPrecis))];
   if (r.verdict === 'non') return `Contient ce que tu évites : ${noms.join(', ')}.`;
-  if (cible.length) return `L’étiquette ne dit pas d’où ça vient : ${[...new Set(cible.flatMap((c) => c.ingredients.map((i) => i.toLowerCase())))].slice(0, 3).join(', ')}.`;
+  if (cible.length) {
+    const tous = [...new Set(cible.flatMap((c) => c.ingredients.map(enMinuscules)))];
+    const montres = tous.slice(0, 3);
+    while (montres.length > 1 && montres.join(', ').length > 45) montres.pop();
+    const reste = tous.length - montres.length;
+    return `Origine pas précisée : ${montres.join(', ')}${reste ? ` et ${reste} autre${reste > 1 ? 's' : ''}` : ''}.`;
+  }
   if (r.inconnus.length) return 'Je ne reconnais pas tous les ingrédients.';
   return 'Je ne vois rien de ce que tu évites.';
 }
 
-function montrerProduit(fiche, ancien) {
+function montrerProduit(fiche, ancien, anime) {
   const { produit } = fiche;
   const choix = stockage.lireChoix();
   const r = analyser(produit, choix);
   const v = VERDICTS[r.verdict];
   const evites = new Set(choix.evite);
-  const niveauTexte = { oui: 'Présent', doute: 'Peut-être', trace: 'Traces' };
 
   const favori = h('button', { type: 'button', classe: 'favori', 'aria-pressed': String(fiche.favori), onclick: () => {
     const oui = stockage.basculerFavori(produit.id);
@@ -284,47 +312,56 @@ function montrerProduit(fiche, ancien) {
     dire(oui ? 'Ajouté aux favoris' : 'Retiré des favoris');
   } }, icone('coeur'), h('span', { classe: 'cache' }, 'Favori'));
 
-  const raisons = r.constats.map((c) => h('li', { classe: `raison ${c.niveau}` },
-    h('div', { classe: 'raison-tete' }, h('strong', {}, c.niveau === 'doute' ? 'Origine à vérifier' : nomCategorie(c.cat)), h('span', { classe: 'niveau' }, niveauTexte[c.niveau])),
-    h('p', { classe: 'quoi' }, c.ingredients.map(majuscule).join(', ')),
-    h('p', { classe: 'detail' }, c.raison)));
+  const raison = (niveau, etiquette, titre, quoi, detail) => h('li', { classe: `raison ${niveau}` },
+    h('div', { classe: 'raison-tete' }, h('strong', {}, titre), h('span', { classe: 'niveau' }, etiquette)),
+    quoi && h('p', { classe: 'quoi' }, quoi),
+    h('p', { classe: 'detail' }, detail));
+  const raisons = r.constats.filter((c) => c.niveau !== 'trace').map((c) => (c.niveau === 'oui'
+    ? raison('oui', 'Présent', majuscule(nomPrecis(c)), c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison)
+    : c.ingredients.length > 3
+      ? raison('doute', 'Peut-être', `${c.ingredients.length} ingrédients à vérifier`, c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison)
+      : raison('doute', 'Peut-être', c.ingredients.map(adoucir).map(majuscule).join(', '), null, c.raison)));
   if (r.inconnus.length) {
-    raisons.push(h('li', { classe: 'raison doute' },
-      h('div', { classe: 'raison-tete' }, h('strong', {}, 'Ingrédients non reconnus'), h('span', { classe: 'niveau' }, 'À lire')),
-      h('p', { classe: 'quoi' }, r.inconnus.slice(0, 8).join(', ') + (r.inconnus.length > 8 ? '…' : '')),
-      h('p', { classe: 'detail' }, 'Un mot mal écrit ou absent de mon lexique. Vérifie-le sur l’étiquette.')));
+    raisons.push(raison('doute', 'À lire', 'Ingrédients non reconnus', r.inconnus.slice(0, 8).map(adoucir).join(', ') + (r.inconnus.length > 8 ? '…' : ''),
+      'Un mot mal écrit ou absent de mon lexique. Vérifie-le sur l’étiquette.'));
+  }
+  const traces = [...new Set(r.constats.filter((c) => c.niveau === 'trace').map((c) => nomCategorie(c.cat).toLowerCase()))];
+  if (traces.length) {
+    raisons.push(raison(choix.strict ? 'oui' : 'trace', 'Traces', `Peut contenir : ${traces.join(', ')}`, null,
+      choix.strict ? 'Tu as demandé à être strict sur les traces.' : 'Signalé par le fabricant. Ça ne change pas la couleur.'));
   }
 
+  const toutEnMajuscules = !/[a-zà-ÿ]/.test(produit.texte);
   const liste = r.morceaux.map((m) => {
     const cat = m.cats?.find((c) => evites.has(c.cat));
     // Un ingrédient animal que la personne mange est aussi surligné, dans une couleur neutre.
     const autre = m.cats?.some((c) => c.niveau === 'oui' && CATEGORIES.find((x) => x.id === c.cat).animal) ? 'trace' : null;
     const niveau = cat?.niveau ?? (m.inconnu && r.inconnus.length ? 'doute' : autre);
-    const [, debut, mot, fin] = m.texte.match(/^(\s*)(.*?)(\s*)$/s);
+    const [, debut, brut, fin] = m.texte.match(/^(\s*)(.*?)(\s*)$/s);
+    const mot = toutEnMajuscules ? adoucir(brut) : brut;
     return [debut, niveau ? h('mark', { classe: niveau }, mot) : mot, fin, m.sep];
   });
 
   const image = produit.image && h('img', { src: produit.image, alt: '', width: '72', height: '72', onerror: (e) => e.target.remove() });
   afficher(`${v.titre} : ${produit.nom}`,
     h('article', { classe: 'resultat' },
-      h('header', { classe: `verdict ${r.verdict}` },
+      h('header', { classe: `verdict ${r.verdict}${anime ? ' arrive' : ''}` },
         h('div', { classe: 'verdict-haut' }, icone(v.icone), favori),
         h('h1', {}, v.titre),
         h('p', {}, resumer(r))),
       h('div', { classe: 'produit' }, image,
-        h('div', {}, h('h2', {}, produit.nom), h('p', { classe: 'detail' }, [produit.marque, produit.quantite].filter(Boolean).join(', ')))),
+        h('div', {}, h('h2', {}, majuscule(produit.nom)), h('p', { classe: 'detail' }, [produit.marque.toLowerCase() !== produit.nom.toLowerCase() && produit.marque, produit.quantite?.replace(/ /g, '\u00a0')].filter(Boolean).join(', ')))),
       h('ul', { classe: 'badges' }, badge('Vegan', r.vegan), badge('Végétarien', r.vegetarien)),
       ancien && h('p', { classe: 'note' }, `Sans réseau : fiche enregistrée le ${new Date(fiche.date).toLocaleDateString('fr-FR')}.`),
       raisons.length > 0 && h('section', {}, h('h2', {}, 'Ce qui peut bloquer'), h('ul', { classe: 'raisons' }, raisons)),
       r.autres.length > 0 && h('p', { classe: 'note' }, `Aussi d’origine animale, mais tu en manges : ${r.autres.map((c) => nomCategorie(c.cat).toLowerCase()).join(', ')}.`),
-      h('section', {}, h('h2', {}, 'La liste complète'),
-        r.morceaux.length
-          ? h('p', { classe: 'etiquette' }, liste.flat())
-          : h('p', { classe: 'note' }, 'Pas de liste dans la base. Prends-la en photo sur l’emballage.')),
+      r.morceaux.length > 0 && h('section', {}, h('h2', {}, 'La liste complète'), h('p', { classe: 'etiquette' }, liste.flat())),
+      r.cosmetique && !r.sansListe && h('p', { classe: 'note' }, 'Je regarde seulement les ingrédients, pas les tests sur les animaux. L’étiquette ne dit pas de quoi est fait le parfum.'),
       produit.corrige && h('p', { classe: 'note' }, 'Liste lue ou corrigée par toi.')),
     h('div', { classe: 'actions' },
-      bouton('Scanner un autre', () => aller('#/scan')),
-      bouton(r.morceaux.length ? 'Corriger la liste' : 'Photo des ingrédients', () => aller(`#/texte/${produit.id}`), 'bouton second')));
+      r.sansListe && bouton('Photo des ingrédients', () => aller(`#/texte/${produit.id}`)),
+      bouton('Scanner un autre', () => aller('#/scan'), r.sansListe ? 'bouton second' : 'bouton'),
+      !r.sansListe && bouton('Corriger la liste', () => aller(`#/texte/${produit.id}`), 'bouton second')));
 }
 
 /* ---------- Photo ou saisie des ingrédients ---------- */
@@ -347,13 +384,24 @@ function ecranTexte(id) {
       if (moi !== passage) return;
       if (texte.length < 5) throw new Error('vide');
       zone.value = texte;
+      mettreEnAvant();
       etat.textContent = 'Relis et corrige les mots mal lus avant d’analyser.';
       zone.focus();
     } catch {
       etat.textContent = '';
       erreur.textContent = 'Je n’arrive pas à lire cette photo. Cadre seulement la liste, bien à plat et bien éclairée.';
     } finally { photo.disabled = false; }
-  }), 'bouton second');
+  }), zone.value ? 'bouton second' : 'bouton');
+  const boutonAnalyser = h('button', { type: 'submit', classe: zone.value ? 'bouton' : 'bouton second' }, 'Analyser');
+  // Le bouton plein est toujours la prochaine chose à faire : la photo d'abord, l'analyse ensuite.
+  const mettreEnAvant = () => {
+    const pret = zone.value.trim().length > 2;
+    boutonAnalyser.className = pret ? 'bouton' : 'bouton second';
+    photo.className = pret ? 'bouton second' : 'bouton';
+    zone.rows = pret ? 9 : 4;
+  };
+  zone.addEventListener('input', mettreEnAvant);
+  mettreEnAvant();
 
   const envoyer = (e) => {
     e.preventDefault();
@@ -370,32 +418,41 @@ function ecranTexte(id) {
   afficher('Ingrédients',
     h('header', { classe: 'entete' }, h('h1', {}, 'La liste d’ingrédients'), h('p', {}, 'Cadre seulement la liste. La photo est lue sur ton téléphone et n’est envoyée nulle part.')),
     h('form', { classe: 'formulaire', onsubmit: envoyer }, photo, etat,
-      h('label', { for: 'liste' }, 'Texte lu'), zone,
+      h('label', { for: 'liste' }, existant?.texte ? 'La liste' : 'Ou tape la liste'), zone,
       h('label', { for: 'nom' }, 'Nom du produit (facultatif)'), nom, erreur,
-      h('button', { type: 'submit', classe: 'bouton' }, 'Analyser')));
+      boutonAnalyser));
 }
 
 /* ---------- Historique ---------- */
+
+function nommerJour(date) {
+  const minuit = (d) => new Date(d).setHours(0, 0, 0, 0);
+  const ecart = Math.round((minuit(Date.now()) - minuit(date)) / 86400000);
+  if (ecart <= 1) return ecart === 1 ? 'Hier' : 'Aujourd’hui';
+  return majuscule(new Date(date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+}
 
 function ecranHistorique(favoris) {
   const choix = stockage.lireChoix();
   const toutes = stockage.lireFiches();
   const fiches = favoris ? toutes.filter((f) => f.favori) : toutes;
   const onglet = (texte, chemin, actif) => h('a', { href: chemin, 'aria-current': actif ? 'page' : undefined }, texte);
-  const lignes = fiches.map(({ produit, date }) => {
+  const jours = new Map();
+  for (const { produit, date } of fiches) {
     const v = VERDICTS[analyser(produit, choix).verdict];
     const type = Object.keys(VERDICTS).find((k) => VERDICTS[k] === v);
-    return h('li', {}, h('a', { classe: 'ligne', href: `#/produit/${produit.id}` },
+    const ligne = h('li', {}, h('a', { classe: 'ligne', href: `#/produit/${produit.id}` },
       h('span', { classe: `pastille ${type}` }, icone(v.icone)),
-      h('span', { classe: 'ligne-texte' }, h('strong', {}, produit.nom), h('span', { classe: 'detail' }, `${v.titre}, le ${new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`))));
-  });
+      h('span', { classe: 'ligne-texte' }, h('strong', {}, majuscule(produit.nom)), h('span', { classe: 'detail' }, [v.titre, produit.marque.toLowerCase() !== produit.nom.toLowerCase() && produit.marque].filter(Boolean).join(', ')))));
+    const jour = nommerJour(date);
+    jours.set(jour, [...(jours.get(jour) ?? []), ligne]);
+  }
+  const groupes = [...jours].map(([jour, lignes]) => h('section', { classe: 'jour' }, h('h2', {}, jour), h('ul', {}, lignes)));
   afficher(favoris ? 'Favoris' : 'Historique',
     h('header', { classe: 'entete' }, h('h1', {}, 'Mes produits')),
     h('nav', { classe: 'onglets', 'aria-label': 'Filtre' }, onglet('Tous', '#/historique', !favoris), onglet('Favoris', '#/favoris', favoris)),
-    lignes.length
-      ? h('ul', { classe: 'lignes' }, lignes)
-      : message(favoris ? 'Pas encore de favori' : 'Rien pour le moment', favoris ? 'Touche le cœur sur un produit pour le retrouver ici.' : 'Les produits que tu scannes arrivent ici.', bouton('Scanner un produit', () => aller('#/scan'))),
-    !favoris && lignes.length > 0 && bouton('Effacer l’historique', () => {
+    ...(groupes.length ? groupes : [message(favoris ? 'coeur' : 'scan', favoris ? 'Pas encore de favori' : 'Rien pour le moment', favoris ? 'Touche le cœur sur un produit pour le retrouver ici.' : 'Les produits que tu scannes arrivent ici.', bouton('Scanner un produit', () => aller('#/scan')))]),
+    !favoris && groupes.length > 0 && bouton('Effacer l’historique', () => {
       if (confirm('Effacer tous les scans ? Tes favoris restent.')) { stockage.viderHistorique(); router(); }
     }, 'bouton texte'));
 }
@@ -412,7 +469,7 @@ function router() {
   const premier = !stockage.lireChoix();
   barre.hidden = premier;
   if (premier) { ecranChoix(true); return; }
-  const actif = { produit: 'historique', texte: 'scan', favoris: 'historique' }[page] ?? (page || 'scan');
+  const actif = requete === 'scan' ? 'scan' : { produit: 'historique', texte: 'scan', favoris: 'historique' }[page] ?? (page || 'scan');
   for (const lien of barre.querySelectorAll('a')) {
     if (lien.dataset.page === actif) lien.setAttribute('aria-current', 'page');
     else lien.removeAttribute('aria-current');
