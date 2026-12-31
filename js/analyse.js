@@ -1,5 +1,6 @@
 // Analyse d'une liste d'ingrédients selon ce que la personne évite.
 import { connuCosmetique, listeCosmetique, REGLES_COSMETIQUE } from './cosmetique.js';
+import { parId, traduire } from './traduction.js';
 import { CATEGORIES, CONNUS, MOT_CONNU, PROFILS, REGLES, VEGETAUX_TROMPEURS } from './regles.js';
 
 const ANIMALES = new Set(CATEGORIES.filter((c) => c.animal).map((c) => c.id));
@@ -7,7 +8,7 @@ const TRACES_OFF = {
   'en:milk': ['lait', 'Lait'], 'en:eggs': ['oeufs', 'Œufs'], 'en:fish': ['poisson', 'Poisson'],
   'en:crustaceans': ['mer', 'Crustacés'], 'en:molluscs': ['mer', 'Mollusques'],
 };
-const ANNONCE_TRACES = /\b(peu(t|vent) (aussi |egalement )?contenir|traces?|presence (eventuelle|possible|fortuite)|may contain|(fabrique|elabore|produit|conditionne)e?s? dans un)\b/;
+const ANNONCE_TRACES = /\b(peu(t|vent) (aussi |egalement )?contenir|traces?|presence (eventuelle|possible|fortuite)|may contain|spuren|kann .*enthalten|puede contener|trazas|puo contenere|tracce|kan .*bevatten|sporen van|pode conter|vestigios|moze zawierac|(fabrique|elabore|produit|conditionne)e?s? dans un)\b/;
 const TITRE = /^(ingredients?|composition|liste des ingredients)\b/;
 // Petites phrases d'étiquette qui ne sont pas des ingrédients.
 const NOTE_COSMETIQUE = /hors de portee|precaution|www|consult|made in|medecin|allergique|du total|ingredients (sont|issus)|\bcas\b|^ce \d/;
@@ -101,6 +102,7 @@ export function inspecter(produit) {
   const morceaux = decouper(produit.texte);
   const cosmetique = listeCosmetique(normaliser(produit.texte), produit.type);
   let selonTeinte = false; // « may contain » sur un maquillage : des colorants présents dans certaines teintes
+  const langue = traduire(morceaux, { ingredients: produit.ingredients, cosmetique, normaliser });
   const constats = [];
   const inconnus = [];
   const ajouter = (cat, niveau, ingredient, raison) => {
@@ -118,16 +120,19 @@ export function inspecter(produit) {
     }
     if (!m.norme || TITRE.test(m.norme)) return;
     const suite = /[([:]/.test(m.sep) ? morceaux[i + 1]?.norme ?? '' : '';
-    const regles = chercher(m.norme, suite, cosmetique);
+    // Étiquette étrangère : on juge le texte d'origine et sa traduction, le plus prudent l'emporte.
+    const traduit = m.fr && !cosmetique ? normaliser(m.fr) : '';
+    const regles = [...new Set([...chercher(m.norme, suite, cosmetique), ...(traduit ? chercher(traduit, suite) : [])])];
+    const nomAffiche = m.fr ?? m.texte;
     const surs = new Set(regles.filter((r) => r.sur === 'oui').map((r) => r.cat));
     for (const r of regles) {
       if (r.sur === 'doute' && (surs.has(r.cat) || m.trace)) continue;
       const niveau = m.trace ? 'trace' : selonTeinte ? 'doute' : r.sur;
       m.cats.push({ cat: r.cat, niveau });
-      ajouter(r.cat, niveau, m.trace ? nomTrace(m.texte) : m.texte, m.trace ? 'Traces possibles, signalées par le fabricant.' : selonTeinte && r.sur === 'oui' ? `${r.raison} Présent selon la teinte ou la version.` : r.raison);
+      ajouter(r.cat, niveau, m.trace ? nomTrace(nomAffiche) : nomAffiche, m.trace ? 'Traces possibles, signalées par le fabricant.' : selonTeinte && r.sur === 'oui' ? `${r.raison} Présent selon la teinte ou la version.` : r.raison);
     }
     const annonceUneListe = /[([:]/.test(m.sep);
-    if (!regles.length && !m.trace && !annonceUneListe && !estVide(m.norme) && !NOTE.test(m.norme) && !(cosmetique && NOTE_COSMETIQUE.test(m.norme)) && !estConnu(m.norme, cosmetique)) {
+    if (!regles.length && !m.trace && !annonceUneListe && !estVide(m.norme) && !NOTE.test(m.norme) && !(cosmetique && NOTE_COSMETIQUE.test(m.norme)) && !estConnu(m.norme, cosmetique) && !(traduit && (m.sorte !== 'verifier' || estConnu(traduit)))) {
       m.inconnu = true;
       inconnus.push(m.texte.trim());
     }
@@ -139,8 +144,8 @@ export function inspecter(produit) {
   const certain = new Set(constats.filter((c) => c.niveau === 'oui').map((c) => c.cat));
   const vusOff = [];
   for (const f of feuilles) {
-    const nom = String(f.text ?? f.id ?? '').replace(/_/g, '');
-    const norme = `${normaliser(nom)} ${normaliser(String(f.id ?? '').replace(/^\w\w:/, ''))}`;
+    const nom = (langue && parId(f.id, normaliser)?.fr) || String(f.text ?? f.id ?? '').replace(/_/g, '');
+    const norme = `${normaliser(nom)} ${langue ? normaliser(f.text) : ''} ${normaliser(String(f.id ?? '').replace(/^\w\w:/, ''))}`;
     const regles = chercher(norme);
     for (const r of regles) {
       if (r.sur === 'oui' && !certain.has(r.cat)) ajouter(r.cat, 'oui', nom, r.raison);
@@ -151,7 +156,7 @@ export function inspecter(produit) {
       const cat = f.vegetarian === 'yes' ? 'lait' : 'viande';
       if (!certain.has(cat)) ajouter(cat, 'oui', nom, 'Classé d’origine animale par Open Food Facts.');
     }
-    vusOff.push({ nom, reconnu: regles.length > 0 || estConnu(norme) || (f.is_in_taxonomy === 1 && f.vegan !== undefined) });
+    vusOff.push({ nom: String(f.text ?? nom).replace(/_/g, ''), reconnu: regles.length > 0 || estConnu(norme) || (f.is_in_taxonomy === 1 && f.vegan !== undefined) });
   }
   // Un mot que nos règles ignorent est accepté si Open Food Facts le connaît.
   const reconnusOff = vusOff.filter((v) => v.reconnu).map((v) => normaliser(v.nom));
@@ -166,7 +171,7 @@ export function inspecter(produit) {
     }
   }
 
-  return { morceaux, constats, inconnus: [...new Set(restants)], cosmetique, sansListe: morceaux.every((m) => estVide(m.norme)) && feuilles.every((f) => estVide(normaliser(f.text ?? f.id))) };
+  return { morceaux, langue, constats, inconnus: [...new Set(restants)], cosmetique, sansListe: morceaux.every((m) => estVide(m.norme)) && feuilles.every((f) => estVide(normaliser(f.text ?? f.id))) };
 }
 
 function nomTrace(texte) {
@@ -204,6 +209,7 @@ export function analyser(produit, choix) {
     autres: pourMoi.constats.filter((c) => !evites.has(c.cat) && ANIMALES.has(c.cat) && c.niveau === 'oui'),
     inconnus: pourMoi.inconnus,
     morceaux: vue.morceaux,
+    langue: vue.langue,
     sansListe: vue.sansListe,
     cosmetique: vue.cosmetique || produit.type === 'beauty' || produit.type === 'product',
     vegan: badge[juger(vue, labels, PROFILS.vegan.evite).verdict],

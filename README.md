@@ -37,3 +37,7 @@ node --test test/analyse.test.mjs
 - L'appli n'est pas prévue pour les allergies.
 - Pour les cosmétiques, elle regarde les ingrédients, pas les tests sur les animaux ni la composition du parfum.
 - Beaucoup de produits ménagers n'ont pas de liste d'ingrédients dans la base.
+
+## Traduction
+
+`js/traduction.js` affiche en français les étiquettes en anglais, allemand, espagnol, italien, néerlandais, portugais et polonais, et les noms latins courants des cosmétiques. Le lexique `vendor/traduction/ingredients-1.json` vient d’Open Food Facts (licence ODbL), complété à la main. Changer le numéro du fichier quand on le modifie.

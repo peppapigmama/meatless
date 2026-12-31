@@ -87,13 +87,16 @@ export class Scanner {
     this.boucler();
   }
 
-  /** Affiche une image gardée en réserve. Renvoie false si elle ne repart pas vite. */
+  /** Affiche une image gardée en réserve. Renvoie false si elle ne repart pas vite : l'iPhone rend parfois une image noire ou figée. */
   async montrer(flux) {
     this.flux = flux;
     this.video.srcObject = flux;
     this.video.play().catch(() => {});
+    let vues = this.video.requestVideoFrameCallback ? 0 : 3;
+    const compter = () => { vues += 1; if (vues < 3) this.video.requestVideoFrameCallback(compter); };
+    if (!vues) this.video.requestVideoFrameCallback(compter);
     for (let i = 0; i < 15 && this.actif; i += 1) {
-      if (this.video.videoWidth && !this.video.paused && !this.piste.muted) return true;
+      if (vues >= 3 && !this.video.paused && !this.piste.muted && !this.imageNoire()) return true;
       await new Promise((ok) => setTimeout(ok, 100));
     }
     return false;
@@ -114,6 +117,15 @@ export class Scanner {
       if (code) precedent = code;
       await new Promise((ok) => setTimeout(ok, PAUSE_MS));
     }
+  }
+
+  imageNoire() {
+    const image = this.capturer();
+    if (!image) return true;
+    let min = 255;
+    let max = 0;
+    for (let i = 1; i < image.data.length; i += 4 * 997) { min = Math.min(min, image.data[i]); max = Math.max(max, image.data[i]); }
+    return max < 8 || max === min;
   }
 
   capturer() {

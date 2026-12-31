@@ -169,3 +169,28 @@ test('un aliment mal rangé dans les cosmétiques garde les règles des aliments
   assert.equal(pour('eau, sucre, arômes', vegan, { type: 'product' }).verdict, 'doute');
   assert.equal(pour('0639312644').sansListe, true);
 });
+
+test('étiquette étrangère : traduite, et jugée comme en français', async () => {
+  const { chargerLexique } = await import('../js/traduction.js');
+  const { analyser: juger, normaliser } = await import('../js/analyse.js');
+  const vrai = globalThis.fetch;
+  const { readFileSync } = await import('node:fs');
+  globalThis.fetch = async (u) => ({ ok: true, json: async () => JSON.parse(readFileSync(new URL('../' + u, import.meta.url), 'utf8')) });
+  await chargerLexique(normaliser);
+  globalThis.fetch = vrai;
+  const evite = ['viande', 'poisson', 'mer', 'lait', 'oeufs', 'miel', 'gelatine', 'presure', 'insectes'];
+  const lire = (texte) => juger({ texte, traces: [], labels: [] }, { evite });
+  const cats = (r) => [...new Set(r.constats.filter((c) => c.niveau === 'oui').map((c) => c.cat))].sort().join();
+  const de = lire('Weizenmehl, Wasser, Salz, Schweineschmalz, Speisegelatine, Honig');
+  assert.equal(de.langue, 'de');
+  assert.equal(cats(de), 'gelatine,miel,viande');
+  const nl = lire('Tarwebloem, suiker, zout, eieren, magere melkpoeder');
+  assert.equal(nl.langue, 'nl');
+  assert.equal(cats(nl), 'lait,oeufs');
+  const it = lire('Farina di frumento, zucchero, olio di oliva, sale. Può contenere tracce di latte');
+  assert.equal(it.langue, 'it');
+  assert.equal(it.verdict, 'ok');
+  assert.ok(it.constats.some((c) => c.niveau === 'trace' && c.cat === 'lait'));
+  assert.equal(lire('Wheat flour, sugar, zorblax').verdict, 'doute');
+  assert.equal(lire('farine de blé, sucre, sel, eau').langue, null);
+});

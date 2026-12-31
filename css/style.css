@@ -154,7 +154,8 @@ main:focus-visible { outline: none; }
 .viseur-texte { position: absolute; inset: auto 1rem 1rem; padding: 0.6rem 1rem; border-radius: var(--rayon-petit); background: var(--voile); text-align: center; font-size: min(1.0625rem, 5vw); font-weight: 650; }
 .viseur.arret .cadre, .viseur.arret video { visibility: hidden; }
 .viseur.arret .viseur-texte { inset: 0; border-radius: 0; display: grid; place-content: center; justify-items: center; gap: 1.25rem; padding: min(1.5rem, 6vw); font-size: min(1.125rem, 5vw); }
-.lampe { position: absolute; top: 1rem; right: 1rem; min-height: 2.75rem; padding: 0.5rem 1rem; border: 2px solid var(--sur-voile); border-radius: var(--rayon); background: var(--voile); color: var(--sur-voile); font: inherit; font-weight: 650; }
+.lampe { position: absolute; top: 1rem; right: 1rem; display: grid; place-items: center; width: 3.25rem; height: 3.25rem; padding: 0; border: 2px solid var(--sur-voile); border-radius: var(--rayon); background: var(--voile); color: var(--sur-voile); }
+.lampe .icone { width: 1.9rem; height: 1.9rem; stroke-width: 2; }
 .lampe[aria-pressed="true"] { background: var(--doute); color: var(--sur-doute); border-color: var(--doute); }
 .saisie-code { display: grid; gap: 0.5rem; margin-top: 1.5rem; }
 label[for] { font-weight: 650; }
@@ -204,6 +205,10 @@ mark { padding: 0.12em 0.2em; margin-inline: -0.08em; }
 .trace > .raison-tete .niveau, mark.trace { background: var(--marque-trace); }
 mark { font-weight: 650; }
 .etiquette { margin-top: 0.75rem; padding: 1.1rem 1.2rem; border: 2px solid var(--encre); border-radius: 4px; background: var(--surface); line-height: 1.75; overflow-wrap: anywhere; }
+
+.traduction { margin-top: 0.75rem; }
+.bouton.texte { text-align: left; }
+.traduction .bouton, .formulaire .bouton.texte { margin-top: 0; justify-self: start; }
 
 /* Listes */
 .onglets { display: flex; gap: 0.6rem; margin-bottom: 1.5rem; }
