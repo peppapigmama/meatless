@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyser, decouper } from '../js/analyse.js';
+import { PROFILS } from '../js/regles.js';
+import { codeValide } from '../js/produits.js';
+
+const vegan = { evite: PROFILS.vegan.evite };
+const vege = { evite: PROFILS.vegetarien.evite };
+const pour = (texte, choix = vegan, reste = {}) => analyser({ texte, ...reste }, choix);
+const cats = (r, niveau) => r.constats.filter((c) => c.niveau === niveau).map((c) => c.cat).sort();
+
+test('un produit végétal simple est OK', () => {
+  const r = pour('Pois chiches 60%, eau, huile de colza, jus de citron, sel, ail, cumin.');
+  assert.equal(r.verdict, 'ok');
+  assert.equal(r.vegan, 'oui');
+  assert.deepEqual(r.inconnus, []);
+});
+
+test('Nutella : lait et lactosérum bloquent un vegan, pas un végétarien', () => {
+  const texte = 'Sucre, huile de palme, NOISETTES 13%, cacao maigre 7,4%, LAIT écrémé en poudre 6,6%, LACTOSERUM en poudre, émulsifiants: lécithines [SOJA), vanilline. Sans gluten.';
+  const r = pour(texte);
+  assert.equal(r.verdict, 'non');
+  assert.deepEqual(cats(r, 'oui'), ['lait']);
+  assert.equal(r.constats[0].ingredients.length, 2);
+  assert.equal(pour(texte, vege).verdict, 'ok');
+  assert.equal(r.vegetarien, 'oui');
+});
+
+test('les faux amis végétaux ne bloquent pas', () => {
+  for (const t of ['lait de coco', "lait d'amande", 'beurre de cacao', 'beurre de cacahuète', 'crème de riz', 'crème de tartre', 'haricots beurre', 'steak végétal de soja', 'gélatine végétale', 'fromage végétal au soja', 'vinaigre de vin', 'tomates cœur de bœuf', 'acide lactique', 'laitue', 'cocoa butter', 'coconut milk']) {
+    assert.equal(pour(`eau, ${t}, sel`).verdict, 'ok', t);
+  }
+});
+
+test('les ingrédients animaux sont trouvés', () => {
+  const attendu = {
+    'bouillon de poulet': 'viande', saindoux: 'viande', 'lardons fumés': 'viande', 'gélatine de porc': 'gelatine',
+    anchois: 'poisson', 'nuoc-mâm': 'poisson', 'œufs de lump': null, crevettes: 'mer', 'encre de seiche': 'mer',
+    'beurre pâtissier': 'lait', caséinate: 'lait', 'jaunes d’œufs': 'oeufs', 'E1105': 'oeufs', miel: 'miel', 'E 901': 'miel',
+    présure: 'presure', 'E120': 'insectes', carmin: 'insectes', 'E-904': 'insectes', 'crème au cacao': 'lait', "yaourt à l'amande": 'lait',
+  };
+  for (const [t, cat] of Object.entries(attendu)) {
+    const r = pour(`eau, ${t}, sel`);
+    if (!cat) { assert.notEqual(r.verdict, 'ok', t); continue; }
+    assert.equal(r.verdict, 'non', t);
+    assert.ok(cats(r, 'oui').includes(cat), `${t} : ${cats(r, 'oui')}`);
+  }
+});
+
+test('les cas douteux donnent « à vérifier », sauf si la source est végétale', () => {
+  for (const t of ['E471', 'mono- et diglycérides d’acides gras', 'arômes', 'arôme naturel', 'lécithine', 'E322', 'vitamine D3', 'E631']) {
+    assert.equal(pour(`farine de blé, ${t}, sel`).verdict, 'doute', t);
+  }
+  for (const t of ['mono- et diglycérides d’acides gras d’origine végétale', 'lécithine de tournesol', 'émulsifiant : lécithines (soja)', 'arôme naturel de vanille', 'E471 (végétal)', 'bouillon de légumes']) {
+    assert.equal(pour(`farine de blé, ${t}, sel`).verdict, 'ok', t);
+  }
+});
+
+test('le label vegan lève les doutes mais jamais un ingrédient certain', () => {
+  const labels = ['en:vegan'];
+  assert.equal(pour('eau, arômes, E471', vegan, { labels }).verdict, 'ok');
+  assert.equal(pour('eau, lait', vegan, { labels }).verdict, 'non');
+});
+
+test('les traces sont mentionnées sans changer la couleur, sauf en mode strict', () => {
+  for (const t of ['Farine de blé, sucre, sel. Peut contenir des traces de lait et d’œufs.', 'Farine de blé, sucre, sel peut contenir : lait, œufs', 'Farine de blé, sucre. Traces éventuelles de lait, œufs.']) {
+    const r = pour(t);
+    assert.equal(r.verdict, 'ok', t);
+    assert.deepEqual(cats(r, 'trace'), ['lait', 'oeufs'], t);
+    assert.equal(pour(t, { ...vegan, strict: true }).verdict, 'non', t);
+  }
+  const off = pour('Farine de blé, sucre', vegan, { traces: ['en:milk', 'en:nuts'] });
+  assert.equal(off.verdict, 'ok');
+  assert.deepEqual(cats(off, 'trace'), ['lait']);
+});
+
+test('ce qui suit la phrase des traces est de nouveau analysé', () => {
+  assert.equal(pour('Peut contenir des traces de soja. Farine, beurre').verdict, 'non');
+});
+
+test('jamais OK sans certitude : liste absente ou mot inconnu', () => {
+  assert.equal(pour('').verdict, 'doute');
+  assert.equal(pour('').sansListe, true);
+  const r = pour('eau, zorgluberine, sel');
+  assert.equal(r.verdict, 'doute');
+  assert.deepEqual(r.inconnus, ['zorgluberine']);
+});
+
+test('fromage : présure à vérifier, certaine pour le parmesan', () => {
+  assert.equal(pour('emmental', vege).verdict, 'doute');
+  assert.equal(pour('parmesan', vege).verdict, 'non');
+  assert.equal(pour('fromage (lait, présure microbienne)', vege).verdict, 'doute');
+});
+
+test('palme et alcool ne comptent que si on les coche', () => {
+  const texte = 'farine de blé, huile de palme, rhum';
+  assert.equal(pour(texte).verdict, 'ok');
+  assert.deepEqual(cats(pour(texte, { evite: ['palme', 'alcool'] }), 'oui'), ['alcool', 'palme']);
+  assert.equal(pour('eau, huiles végétales, sel', { evite: ['palme'] }).verdict, 'doute');
+  assert.equal(pour('eau, huiles végétales (tournesol, colza), sel', { evite: ['palme'] }).verdict, 'ok');
+});
+
+test('les données Open Food Facts complètent un texte étranger ou absent', () => {
+  const ingredients = [{ id: 'en:skimmed-milk-powder', text: 'Magermilchpulver', is_in_taxonomy: 1, vegan: 'no', vegetarian: 'yes' }];
+  assert.equal(pour('', vegan, { ingredients }).verdict, 'non');
+  assert.equal(pour('Zucker, Magermilchpulver', vegan, { ingredients }).verdict, 'non');
+  const connu = [{ id: 'en:sugar', text: 'Zucker', is_in_taxonomy: 1, vegan: 'maybe', vegetarian: 'yes' }];
+  assert.equal(pour('Zucker', vegan, { ingredients: connu }).verdict, 'ok');
+});
+
+test('un arôme reste douteux dans une liste étrangère', () => {
+  const ingredients = [{ id: 'en:flavouring', text: 'Aroma', is_in_taxonomy: 1, vegan: 'maybe', vegetarian: 'maybe' }];
+  assert.equal(pour('Wasser, Aroma', vegan, { ingredients }).verdict, 'doute');
+});
+
+test('les notes et les codes HTML de l’étiquette ne sont pas des ingrédients', () => {
+  assert.deepEqual(pour('farine de blé, sel. *Ingrédients issus de l’agriculture biologique. *en g pour 100 g').inconnus, []);
+  assert.equal(pour('farine &quot;bio&quot;, eau').verdict, 'ok');
+});
+
+test('clé de contrôle des codes-barres', () => {
+  for (const c of ['3017620422003', '80177173', '036000291452']) assert.ok(codeValide(c), c);
+  for (const c of ['3017620422004', '123', '']) assert.ok(!codeValide(c), c);
+});
+
+test('le découpage garde les décimales', () => {
+  assert.deepEqual(decouper('cacao 7,4%, sel').map((m) => m.texte.trim()), ['cacao 7,4%', 'sel']);
+});

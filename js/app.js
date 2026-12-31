@@ -1,0 +1,436 @@
+import { analyser } from './analyse.js';
+import { chercherProduit, codeValide, TropDeDemandes } from './produits.js';
+import { CATEGORIES, PROFILS } from './regles.js';
+import { lireImage, Scanner } from './scanner.js';
+import { lirePhoto, preparerLecture } from './lecture.js';
+import * as stockage from './stockage.js';
+
+const ecran = document.getElementById('ecran');
+const barre = document.getElementById('barre');
+const annonce = document.getElementById('annonce');
+let scanner = null;
+let passage = 0; // change à chaque écran : une réponse arrivée trop tard est ignorée
+
+const VERDICTS = {
+  ok: { titre: 'OK pour toi', icone: 'oui' },
+  non: { titre: 'Pas pour toi', icone: 'non' },
+  doute: { titre: 'À vérifier', icone: 'doute' },
+};
+const ICONES = {
+  oui: 'M4 12.5 10 18 20 6.5',
+  non: 'M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5',
+  doute: 'M8 8.5a4 4 0 1 1 5.6 3.7c-1 .5-1.6 1.2-1.6 2.3M12 19v.1',
+  coeur: 'M12 20 4.5 12.4a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z',
+  scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8.5v7M12 8.5v7M16 8.5v7',
+  liste: 'M8 6h12M8 12h12M8 18h12M4 6v.1M4 12v.1M4 18v.1',
+  reglages: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5',
+};
+
+/** Crée un élément. Les textes passent toujours par textContent, jamais par du HTML. */
+function h(nom, options = {}, ...enfants) {
+  const el = document.createElement(nom);
+  for (const [cle, valeur] of Object.entries(options)) {
+    if (valeur === undefined || valeur === null || valeur === false) continue;
+    if (cle.startsWith('on')) el.addEventListener(cle.slice(2), valeur);
+    else if (cle in el && typeof valeur !== 'string') el[cle] = valeur;
+    else el.setAttribute(cle === 'classe' ? 'class' : cle, valeur === true ? '' : valeur);
+  }
+  el.append(...enfants.flat().filter((e) => e !== null && e !== undefined && e !== false));
+  return el;
+}
+
+function icone(nom) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icone');
+  svg.setAttribute('aria-hidden', 'true');
+  const trace = document.createElementNS(ns, 'path');
+  trace.setAttribute('d', ICONES[nom]);
+  svg.append(trace);
+  return svg;
+}
+
+const aller = (chemin) => { location.hash = chemin; };
+const nomCategorie = (id) => CATEGORIES.find((c) => c.id === id).nom;
+const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function afficher(titre, ...contenu) {
+  document.title = `${titre} · Meatless`;
+  ecran.replaceChildren(...contenu.filter(Boolean));
+  window.scrollTo(0, 0);
+  ecran.focus({ preventScroll: true });
+}
+
+function dire(texte) {
+  annonce.textContent = texte;
+  clearTimeout(dire.minuterie);
+  dire.minuterie = setTimeout(() => { annonce.textContent = ''; }, 5000);
+}
+
+function message(titre, texte, ...actions) {
+  return h('section', { classe: 'message' }, h('h1', {}, titre), h('p', {}, texte), h('div', { classe: 'actions' }, ...actions));
+}
+
+const bouton = (texte, onclick, classe = 'bouton') => h('button', { type: 'button', classe, onclick }, texte);
+
+/* ---------- Questionnaire et réglages ---------- */
+
+function ecranChoix(premier) {
+  const choix = structuredClone(stockage.lireChoix() ?? { profil: 'vegetarien', evite: [...PROFILS.vegetarien.evite], strict: false });
+  const erreur = h('p', { classe: 'erreur', role: 'alert' });
+  const cases = new Map();
+  const radios = new Map();
+
+  const enregistrer = () => { if (!premier && choix.evite.length) stockage.ecrireChoix(choix); };
+  const choisirProfil = (id) => {
+    choix.profil = id;
+    if (id !== 'perso') {
+      const options = choix.evite.filter((c) => !CATEGORIES.find((x) => x.id === c).animal);
+      choix.evite = [...PROFILS[id].evite, ...options];
+    }
+    for (const [cat, el] of cases) el.checked = choix.evite.includes(cat);
+    enregistrer();
+  };
+  const cocher = (cat, coche) => {
+    choix.evite = coche ? [...choix.evite, cat] : choix.evite.filter((c) => c !== cat);
+    erreur.textContent = '';
+    const animales = choix.evite.filter((c) => CATEGORIES.find((x) => x.id === c).animal).sort().join();
+    choix.profil = Object.keys(PROFILS).find((p) => p !== 'perso' && [...PROFILS[p].evite].sort().join() === animales) ?? 'perso';
+    radios.get(choix.profil).checked = true;
+    if (!choix.evite.length) erreur.textContent = 'Coche au moins une chose, sinon tout sera marqué OK.';
+    enregistrer();
+  };
+
+  const profils = Object.entries(PROFILS).map(([id, p]) => {
+    const radio = h('input', { type: 'radio', name: 'profil', value: id, checked: choix.profil === id, onchange: () => choisirProfil(id) });
+    radios.set(id, radio);
+    return h('label', { classe: 'profil' }, radio, h('span', { classe: 'profil-nom' }, p.nom), h('span', { classe: 'detail' }, p.detail));
+  });
+  const ligne = (c) => {
+    const entree = h('input', { type: 'checkbox', checked: choix.evite.includes(c.id), onchange: (e) => cocher(c.id, e.target.checked) });
+    cases.set(c.id, entree);
+    return h('label', { classe: 'case' }, entree, h('span', {}, h('span', { classe: 'case-nom' }, c.nom), h('span', { classe: 'detail' }, c.detail)));
+  };
+  const strict = h('label', { classe: 'case' },
+    h('input', { type: 'checkbox', checked: choix.strict, onchange: (e) => { choix.strict = e.target.checked; enregistrer(); } }),
+    h('span', {}, h('span', { classe: 'case-nom' }, 'Être strict sur les traces'), h('span', { classe: 'detail' }, '« Peut contenir des traces de lait » devient rouge')));
+
+  afficher(premier ? 'Bienvenue' : 'Mes choix',
+    h('header', { classe: 'entete' },
+      h('h1', {}, premier ? 'Qu’est-ce que tu ne manges pas ?' : 'Mes choix'),
+      h('p', {}, premier ? 'Choisis un profil, puis ajuste. Tu pourras tout changer plus tard.' : 'Chaque changement est enregistré tout de suite.')),
+    h('fieldset', { classe: 'profils' }, h('legend', { classe: 'cache' }, 'Profil'), profils),
+    h('fieldset', { classe: 'cases' }, h('legend', {}, 'Je ne mange pas'), CATEGORIES.filter((c) => c.animal).map(ligne)),
+    h('fieldset', { classe: 'cases' }, h('legend', {}, 'En option'), CATEGORIES.filter((c) => !c.animal).map(ligne), strict),
+    erreur,
+    premier && h('div', { classe: 'pied' }, bouton('C’est parti', () => {
+      if (!choix.evite.length) { erreur.textContent = 'Coche au moins une chose, sinon tout sera marqué OK.'; return; }
+      if (!stockage.ecrireChoix(choix)) { erreur.textContent = 'Ton téléphone refuse d’enregistrer. Quitte la navigation privée et réessaie.'; return; }
+      aller('#/scan');
+    })),
+    !premier && h('p', { classe: 'note' }, 'Meatless n’est pas fait pour les allergies. Les ingrédients viennent d’',
+      h('a', { href: 'https://fr.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'),
+      ', une base remplie par des bénévoles (licence ODbL) : en cas de doute, l’étiquette a raison.'));
+}
+
+/* ---------- Scan ---------- */
+
+function choisirPhoto(surFichier) {
+  document.getElementById('photo')?.remove();
+  const entree = h('input', { type: 'file', id: 'photo', hidden: true, accept: 'image/*', capture: 'environment', onchange: () => { if (entree.files[0]) surFichier(entree.files[0]); } });
+  document.body.append(entree); // Safari ignore parfois un champ qui n'est pas dans la page
+  entree.click();
+}
+
+function ecranScan() {
+  const moi = passage;
+  const video = h('video', { muted: true, playsinline: '', 'aria-label': 'Image de la caméra' });
+  const etat = h('p', { classe: 'viseur-texte', role: 'status' }, 'J’ouvre la caméra…');
+  const lampe = h('button', { type: 'button', classe: 'lampe', hidden: true, 'aria-pressed': 'false' }, 'Lampe');
+  const viseur = h('div', { classe: 'viseur' }, video, h('div', { classe: 'cadre' }), etat, lampe);
+  const code = h('input', { id: 'code', inputmode: 'numeric', autocomplete: 'off', placeholder: '3017620422003', 'aria-describedby': 'code-erreur' });
+  const erreur = h('p', { id: 'code-erreur', classe: 'erreur', role: 'alert' });
+
+  const trouver = (c) => { navigator.vibrate?.(60); aller(`#/produit/${c}?scan`); };
+  const demarrer = async () => {
+    scanner?.arreter();
+    scanner = new Scanner(video, trouver);
+    const actuel = scanner;
+    viseur.classList.remove('arret');
+    etat.replaceChildren('J’ouvre la caméra…');
+    try {
+      await actuel.demarrer();
+      if (moi !== passage) { actuel.arreter(); return; }
+      etat.replaceChildren('Vise le code-barres');
+      if (actuel.aLampe) {
+        lampe.hidden = false;
+        lampe.onclick = async () => {
+          const allumer = lampe.getAttribute('aria-pressed') !== 'true';
+          try { await actuel.lampe(allumer); lampe.setAttribute('aria-pressed', String(allumer)); } catch { lampe.hidden = true; }
+        };
+      }
+      garderLecteurHorsLigne();
+    } catch (e) {
+      actuel.arreter();
+      if (moi !== passage) return;
+      viseur.classList.add('arret');
+      const texte = {
+        NotAllowedError: 'La caméra est bloquée. Autorise-la dans les réglages du navigateur, ou tape le code dessous.',
+        NotFoundError: 'Je ne trouve pas de caméra. Tape le code dessous.',
+        NotSupportedError: 'La caméra ne marche que sur une adresse sécurisée (https). Tape le code dessous.',
+      }[e.name] ?? 'La caméra ne s’ouvre pas. Ferme les autres applis qui l’utilisent, puis réessaie.';
+      etat.replaceChildren(texte, bouton('Réessayer', demarrer, 'bouton clair'));
+    }
+  };
+
+  const envoyer = (e) => {
+    e.preventDefault();
+    const c = code.value.replace(/\D/g, '');
+    if (!codeValide(c)) {
+      erreur.textContent = 'Ce code n’est pas bon. Recopie les 8 ou 13 chiffres écrits sous les barres.';
+      code.setAttribute('aria-invalid', 'true');
+      return;
+    }
+    aller(`#/produit/${c}?scan`);
+  };
+  const photoCode = () => choisirPhoto(async (fichier) => {
+    try {
+      const c = await lireImage(fichier);
+      if (moi !== passage) return;
+      if (c) trouver(c); else erreur.textContent = 'Je ne vois pas de code-barres net sur cette photo. Rapproche-toi et réessaie.';
+    } catch { erreur.textContent = 'Je n’arrive pas à lire cette photo.'; }
+  });
+
+  afficher('Scanner', h('h1', { classe: 'cache' }, 'Scanner un produit'), viseur,
+    h('form', { classe: 'saisie-code', onsubmit: envoyer },
+      h('label', { for: 'code' }, 'Ou tape le code'),
+      h('div', { classe: 'rang' }, code, h('button', { type: 'submit', classe: 'bouton' }, 'Chercher')),
+      erreur),
+    h('div', { classe: 'actions' },
+      bouton('Photo du code-barres', photoCode, 'bouton second'),
+      bouton('Photo des ingrédients', () => aller('#/texte'), 'bouton second')));
+  demarrer();
+}
+
+function garderLecteurHorsLigne() {
+  const connexion = navigator.connection;
+  if (localStorage.getItem('meatless.lecteur') || !navigator.onLine || connexion?.saveData || !navigator.serviceWorker?.controller) return;
+  setTimeout(() => preparerLecture().then(() => localStorage.setItem('meatless.lecteur', '1')).catch(() => {}), 4000);
+}
+
+/* ---------- Résultat ---------- */
+
+async function ecranProduit(id, scan) {
+  const moi = passage;
+  let fiche = stockage.lireFiche(id);
+  let ancien = false;
+  if (!fiche || (scan && codeValide(id))) {
+    afficher('Recherche', h('section', { classe: 'attente', role: 'status' }, h('h1', {}, 'Je cherche ce produit…'), h('div', { classe: 'os' }), h('div', { classe: 'os court' })));
+    try {
+      const produit = await chercherProduit(id);
+      if (moi !== passage) return;
+      if (produit) {
+        if (fiche?.produit.corrige) Object.assign(produit, { texte: fiche.produit.texte, ingredients: [], corrige: true });
+        if (!stockage.garderFiche(produit)) dire('Historique non enregistré : la mémoire est pleine.');
+        fiche = stockage.lireFiche(id) ?? { produit, favori: false, date: Date.now() };
+      } else if (!fiche) {
+        afficher('Produit inconnu', message('Je ne connais pas ce produit', `Le code ${id} n’est pas dans la base. Prends la liste d’ingrédients en photo et je l’analyse.`,
+          bouton('Photo des ingrédients', () => aller(`#/texte/${id}`)), bouton('Scanner autre chose', () => aller('#/scan'), 'bouton second')));
+        return;
+      }
+    } catch (e) {
+      if (moi !== passage) return;
+      if (!fiche) {
+        const cause = e instanceof TropDeDemandes ? 'La base limite le nombre de recherches. Attends une minute et réessaie' : 'Le réseau passe mal ici. Réessaie';
+        afficher('Pas de réseau', message('Pas de réponse', `, ou prends la liste d’ingrédients en photo : ça marche sans réseau.`,
+          bouton('Photo des ingrédients', () => aller(`#/texte/${id}`)), bouton('Réessayer', router, 'bouton second')));
+        return;
+      }
+      ancien = true;
+    }
+    history.replaceState(null, '', `#/produit/${id}`);
+  }
+  montrerProduit(fiche, ancien);
+}
+
+function badge(nom, etat) {
+  const texte = { oui: nom, non: `Pas ${nom.toLowerCase()}`, incertain: `${nom} : pas sûr` }[etat];
+  return h('li', { classe: `badge ${etat}` }, icone(etat === 'incertain' ? 'doute' : etat), texte);
+}
+
+function resumer(r) {
+  if (r.sansListe) return 'La liste d’ingrédients manque dans la base.';
+  const forts = r.constats.filter((c) => c.compte);
+  const cible = forts.filter((c) => c.niveau !== 'doute').length ? forts.filter((c) => c.niveau !== 'doute') : forts;
+  const noms = [...new Set(cible.map((c) => nomCategorie(c.cat).toLowerCase()))];
+  if (r.verdict === 'non') return `Contient ce que tu évites : ${noms.join(', ')}.`;
+  if (cible.length) return `L’étiquette ne dit pas d’où ça vient : ${[...new Set(cible.flatMap((c) => c.ingredients.map((i) => i.toLowerCase())))].slice(0, 3).join(', ')}.`;
+  if (r.inconnus.length) return 'Je ne reconnais pas tous les ingrédients.';
+  return 'Je ne vois rien de ce que tu évites.';
+}
+
+function montrerProduit(fiche, ancien) {
+  const { produit } = fiche;
+  const choix = stockage.lireChoix();
+  const r = analyser(produit, choix);
+  const v = VERDICTS[r.verdict];
+  const evites = new Set(choix.evite);
+  const niveauTexte = { oui: 'Présent', doute: 'Peut-être', trace: 'Traces' };
+
+  const favori = h('button', { type: 'button', classe: 'favori', 'aria-pressed': String(fiche.favori), onclick: () => {
+    const oui = stockage.basculerFavori(produit.id);
+    favori.setAttribute('aria-pressed', String(oui));
+    dire(oui ? 'Ajouté aux favoris' : 'Retiré des favoris');
+  } }, icone('coeur'), h('span', { classe: 'cache' }, 'Favori'));
+
+  const raisons = r.constats.map((c) => h('li', { classe: `raison ${c.niveau}` },
+    h('div', { classe: 'raison-tete' }, h('strong', {}, c.niveau === 'doute' ? 'Origine à vérifier' : nomCategorie(c.cat)), h('span', { classe: 'niveau' }, niveauTexte[c.niveau])),
+    h('p', { classe: 'quoi' }, c.ingredients.map(majuscule).join(', ')),
+    h('p', { classe: 'detail' }, c.raison)));
+  if (r.inconnus.length) {
+    raisons.push(h('li', { classe: 'raison doute' },
+      h('div', { classe: 'raison-tete' }, h('strong', {}, 'Ingrédients non reconnus'), h('span', { classe: 'niveau' }, 'À lire')),
+      h('p', { classe: 'quoi' }, r.inconnus.slice(0, 8).join(', ') + (r.inconnus.length > 8 ? '…' : '')),
+      h('p', { classe: 'detail' }, 'Un mot mal écrit ou absent de mon lexique. Vérifie-le sur l’étiquette.')));
+  }
+
+  const liste = r.morceaux.map((m) => {
+    const cat = m.cats?.find((c) => evites.has(c.cat));
+    // Un ingrédient animal que la personne mange est aussi surligné, dans une couleur neutre.
+    const autre = m.cats?.some((c) => c.niveau === 'oui' && CATEGORIES.find((x) => x.id === c.cat).animal) ? 'trace' : null;
+    const niveau = cat?.niveau ?? (m.inconnu && r.inconnus.length ? 'doute' : autre);
+    const [, debut, mot, fin] = m.texte.match(/^(\s*)(.*?)(\s*)$/s);
+    return [debut, niveau ? h('mark', { classe: niveau }, mot) : mot, fin, m.sep];
+  });
+
+  const image = produit.image && h('img', { src: produit.image, alt: '', width: '72', height: '72', onerror: (e) => e.target.remove() });
+  afficher(`${v.titre} : ${produit.nom}`,
+    h('article', { classe: 'resultat' },
+      h('header', { classe: `verdict ${r.verdict}` },
+        h('div', { classe: 'verdict-haut' }, icone(v.icone), favori),
+        h('h1', {}, v.titre),
+        h('p', {}, resumer(r))),
+      h('div', { classe: 'produit' }, image,
+        h('div', {}, h('h2', {}, produit.nom), h('p', { classe: 'detail' }, [produit.marque, produit.quantite].filter(Boolean).join(', ')))),
+      h('ul', { classe: 'badges' }, badge('Vegan', r.vegan), badge('Végétarien', r.vegetarien)),
+      ancien && h('p', { classe: 'note' }, `Sans réseau : fiche enregistrée le ${new Date(fiche.date).toLocaleDateString('fr-FR')}.`),
+      raisons.length > 0 && h('section', {}, h('h2', {}, 'Ce qui peut bloquer'), h('ul', { classe: 'raisons' }, raisons)),
+      r.autres.length > 0 && h('p', { classe: 'note' }, `Aussi d’origine animale, mais tu en manges : ${r.autres.map((c) => nomCategorie(c.cat).toLowerCase()).join(', ')}.`),
+      h('section', {}, h('h2', {}, 'La liste complète'),
+        r.morceaux.length
+          ? h('p', { classe: 'etiquette' }, liste.flat())
+          : h('p', { classe: 'note' }, 'Pas de liste dans la base. Prends-la en photo sur l’emballage.')),
+      produit.corrige && h('p', { classe: 'note' }, 'Liste lue ou corrigée par toi.')),
+    h('div', { classe: 'actions' },
+      bouton('Scanner un autre', () => aller('#/scan')),
+      bouton(r.morceaux.length ? 'Corriger la liste' : 'Photo des ingrédients', () => aller(`#/texte/${produit.id}`), 'bouton second')));
+}
+
+/* ---------- Photo ou saisie des ingrédients ---------- */
+
+function ecranTexte(id) {
+  const moi = passage;
+  const existant = id ? stockage.lireFiche(id)?.produit : null;
+  const zone = h('textarea', { id: 'liste', rows: 9, spellcheck: false, placeholder: 'Eau, pois chiches, huile de colza…' });
+  zone.value = existant?.texte ?? '';
+  const nom = h('input', { id: 'nom', autocomplete: 'off', placeholder: 'Biscuits du marché' });
+  nom.value = existant && existant.nom !== 'Produit sans nom' ? existant.nom : '';
+  const etat = h('p', { classe: 'note', role: 'status' });
+  const erreur = h('p', { classe: 'erreur', role: 'alert' });
+  const photo = bouton('Prendre la photo', () => choisirPhoto(async (fichier) => {
+    erreur.textContent = '';
+    photo.disabled = true;
+    etat.textContent = 'Je prépare la lecture…';
+    try {
+      const texte = await lirePhoto(fichier, (p) => { etat.textContent = `Je lis la photo : ${Math.round(p * 100)} %`; });
+      if (moi !== passage) return;
+      if (texte.length < 5) throw new Error('vide');
+      zone.value = texte;
+      etat.textContent = 'Relis et corrige les mots mal lus avant d’analyser.';
+      zone.focus();
+    } catch {
+      etat.textContent = '';
+      erreur.textContent = 'Je n’arrive pas à lire cette photo. Cadre seulement la liste, bien à plat et bien éclairée.';
+    } finally { photo.disabled = false; }
+  }), 'bouton second');
+
+  const envoyer = (e) => {
+    e.preventDefault();
+    const texte = zone.value.trim();
+    if (texte.length < 3) { erreur.textContent = 'Il me faut la liste d’ingrédients : prends-la en photo ou tape-la.'; return; }
+    const produit = {
+      quantite: '', image: '', marque: '', traces: [], labels: [], source: 'photo', ...existant,
+      id: id ?? `photo-${Date.now()}`, nom: nom.value.trim() || 'Produit sans nom', texte, ingredients: [], corrige: true,
+    };
+    if (!stockage.garderFiche(produit)) { erreur.textContent = 'Ton téléphone refuse d’enregistrer : la mémoire est pleine.'; return; }
+    aller(`#/produit/${produit.id}`);
+  };
+
+  afficher('Ingrédients',
+    h('header', { classe: 'entete' }, h('h1', {}, 'La liste d’ingrédients'), h('p', {}, 'Cadre seulement la liste. La photo est lue sur ton téléphone et n’est envoyée nulle part.')),
+    h('form', { classe: 'formulaire', onsubmit: envoyer }, photo, etat,
+      h('label', { for: 'liste' }, 'Texte lu'), zone,
+      h('label', { for: 'nom' }, 'Nom du produit (facultatif)'), nom, erreur,
+      h('button', { type: 'submit', classe: 'bouton' }, 'Analyser')));
+}
+
+/* ---------- Historique ---------- */
+
+function ecranHistorique(favoris) {
+  const choix = stockage.lireChoix();
+  const toutes = stockage.lireFiches();
+  const fiches = favoris ? toutes.filter((f) => f.favori) : toutes;
+  const onglet = (texte, chemin, actif) => h('a', { href: chemin, 'aria-current': actif ? 'page' : undefined }, texte);
+  const lignes = fiches.map(({ produit, date }) => {
+    const v = VERDICTS[analyser(produit, choix).verdict];
+    const type = Object.keys(VERDICTS).find((k) => VERDICTS[k] === v);
+    return h('li', {}, h('a', { classe: 'ligne', href: `#/produit/${produit.id}` },
+      h('span', { classe: `pastille ${type}` }, icone(v.icone)),
+      h('span', { classe: 'ligne-texte' }, h('strong', {}, produit.nom), h('span', { classe: 'detail' }, `${v.titre}, le ${new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`))));
+  });
+  afficher(favoris ? 'Favoris' : 'Historique',
+    h('header', { classe: 'entete' }, h('h1', {}, 'Mes produits')),
+    h('nav', { classe: 'onglets', 'aria-label': 'Filtre' }, onglet('Tous', '#/historique', !favoris), onglet('Favoris', '#/favoris', favoris)),
+    lignes.length
+      ? h('ul', { classe: 'lignes' }, lignes)
+      : message(favoris ? 'Pas encore de favori' : 'Rien pour le moment', favoris ? 'Touche le cœur sur un produit pour le retrouver ici.' : 'Les produits que tu scannes arrivent ici.', bouton('Scanner un produit', () => aller('#/scan'))),
+    !favoris && lignes.length > 0 && bouton('Effacer l’historique', () => {
+      if (confirm('Effacer tous les scans ? Tes favoris restent.')) { stockage.viderHistorique(); router(); }
+    }, 'bouton texte'));
+}
+
+/* ---------- Navigation ---------- */
+
+function router() {
+  passage += 1;
+  annonce.textContent = '';
+  scanner?.arreter();
+  scanner = null;
+  const [chemin, requete] = location.hash.slice(2).split('?');
+  const [page, id] = chemin.split('/').map(decodeURIComponent);
+  const premier = !stockage.lireChoix();
+  barre.hidden = premier;
+  if (premier) { ecranChoix(true); return; }
+  const actif = { produit: 'historique', texte: 'scan', favoris: 'historique' }[page] ?? (page || 'scan');
+  for (const lien of barre.querySelectorAll('a')) {
+    if (lien.dataset.page === actif) lien.setAttribute('aria-current', 'page');
+    else lien.removeAttribute('aria-current');
+  }
+  if (page === 'produit' && id) ecranProduit(id, requete === 'scan');
+  else if (page === 'texte') ecranTexte(id);
+  else if (page === 'historique' || page === 'favoris') ecranHistorique(page === 'favoris');
+  else if (page === 'choix') ecranChoix(false);
+  else ecranScan();
+}
+
+for (const lien of barre.querySelectorAll('a')) lien.prepend(icone(lien.dataset.icone));
+addEventListener('hashchange', router);
+document.addEventListener('visibilitychange', () => {
+  const surScan = !location.hash || location.hash === '#/' || location.hash === '#/scan';
+  if (document.hidden) scanner?.arreter();
+  else if (surScan && stockage.lireChoix()) router();
+});
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+navigator.storage?.persist?.().catch(() => {});
+router();

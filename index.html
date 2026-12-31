@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: https://world.openfoodfacts.org; img-src 'self' blob: data: https://images.openfoodfacts.org; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Meatless</title>
+  <meta name="description" content="Scanne un produit et vois ce qui vient d’un animal, selon ce que tu ne manges pas.">
+  <meta name="theme-color" content="#f7f0e0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1f18" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Meatless">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="preload" href="vendor/polices/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="ecran" tabindex="-1">
+    <noscript>Meatless a besoin de JavaScript pour lire les codes-barres.</noscript>
+  </main>
+  <nav id="barre" aria-label="Menu" hidden>
+    <a href="#/scan" data-page="scan" data-icone="scan">Scanner</a>
+    <a href="#/historique" data-page="historique" data-icone="liste">Produits</a>
+    <a href="#/choix" data-page="choix" data-icone="reglages">Mes choix</a>
+  </nav>
+  <div id="annonce" role="status"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
