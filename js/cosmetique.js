@@ -21,11 +21,11 @@ export const REGLES_COSMETIQUE = [
 
   { cat: 'viande', sur: 'doute', motif: /\b(agents? de surfaces?|tensioactifs?|surfactants?)\b/, leve: /vegan|(origine|base) vegetale/, raison: 'L’étiquette donne la famille du produit, pas son origine.' },
   { cat: 'viande', sur: 'doute', motif: /\b(savons?|soaps?)\b/, leve: VEGETALE, raison: 'Un savon se fait avec des huiles végétales ou de la graisse animale.' },
-  { cat: 'viande', sur: 'doute', motif: /\b(glycerine?|glycerol|[a-z]*stear(?!eth)[a-z]*|steareth|[a-z]*palmit[a-z]*|[a-z]*myrist[a-z]*|oleic acid|[a-z]*oleate|(mono|di)?glycerides?|fatty acids?|acides? gras|polysorbate|e422|e47[0-7][a-f]?|e43[0-6]|e49[1-5]|e570|e572|e304)\b/, sauf: /palmitoyl|cocoglycerides|coco glycerides|caprylic|myristica/, leve: VEGETALE, raison: 'Souvent végétal, parfois fait avec de la graisse animale : l’étiquette ne le dit pas.' },
+  { cat: 'viande', sur: 'doute', motif: /\b(glycerine?|glycerol|[a-z]*stear(?!eth)[a-z]*|steareth|[a-z]*palmit[a-z]*|[a-z]*myrist[a-z]*|oleic acid|[a-z]*oleate|(mono|di)?glycerides?|fatty acids?|acides? gras|polysorbate|e422|e47[0-7][a-f]?|e43[0-6]|e49[1-5]|e570|e572|e304)\b/, sauf: /palmitoyl|cocoglycerides|coco glycerides|caprylic|myristica/, leve: VEGETALE, vers: 'vegetal', raison: 'Souvent végétal, parfois fait avec de la graisse animale : l’étiquette ne le dit pas.' },
   { cat: 'viande', sur: 'doute', motif: /\b(l? ?cysteine|cystine|hydrolyzed proteins?|proteines? hydrolysees?)\b/, leve: VEGETALE, raison: 'Peut venir de plumes ou de poils.' },
   { cat: 'poisson', sur: 'doute', motif: /\b(squal[ae]ne|squalan|ci 75170|guanine)\b/, leve: VEGETALE, raison: 'Végétal ou tiré du poisson : l’étiquette ne le dit pas.' },
-  { cat: 'miel', sur: 'doute', motif: /\bcholesterol\b/, leve: VEGETALE, raison: 'Vient souvent de la laine de mouton.' },
-  { cat: 'oeufs', sur: 'doute', motif: /\b(lecithine?|phospholipids?|e322)\b/, leve: VEGETALE, raison: 'Vient souvent du soja, mais parfois de l’œuf.' },
+  { cat: 'miel', sur: 'doute', motif: /\bcholesterol\b/, leve: VEGETALE, vers: 'animal', raison: 'Vient souvent de la laine de mouton.' },
+  { cat: 'oeufs', sur: 'doute', motif: /\b(lecithine?|phospholipids?|e322)\b/, leve: VEGETALE, vers: 'vegetal', raison: 'Vient souvent du soja, mais parfois de l’œuf.' },
 ];
 
 const MARQUEURS = ['aqua', 'parfum', 'fragrance', 'glycerin', 'cetearyl', 'laureth', 'lauryl', 'phenoxyethanol', 'dimethicone', 'tocopheryl', 'limonene', 'linalool', 'cocamidopropyl', 'carbomer', 'disodium edta', 'tetrasodium edta', 'agents? de surface', 'tensioactifs?', 'sodium palmate', 'sodium tallowate', 'sodium cocoate', 'butyrospermum', 'paraffinum', 'petrolatum', 'glyceryl', 'citronellol', 'geraniol', 'phosphonates?', 'azurants', 'methylisothiazolinone', 'cera alba', 'ci 77891', 'helianthus annuus', 'cocos nucifera'].map((m) => new RegExp(`\\b${m}\\b`));

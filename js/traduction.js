@@ -52,6 +52,13 @@ export function chargerLexique(normaliser) {
 }
 export const lexiquePret = () => lexique !== null;
 
+let mots = null;
+/** Tous les mots du lexique, toutes langues mêlées : ils disent si une photo a été bien lue. Null sans lexique. */
+export function motsConnus() {
+  if (lexique) mots ??= new Set(Object.values(lexique).flatMap((noms) => [...noms.keys()].flatMap((n) => n.match(/[a-z]{4,}/g) ?? [])));
+  return mots;
+}
+
 function variantes(norme) {
   return [norme, norme.replace(/(es|s|n|en)$/, ''), norme.replace(/s$/, ''), `${norme}s`, `${norme}n`, `${norme}e`];
 }

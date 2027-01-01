@@ -1,7 +1,7 @@
 // Recherche d'un produit dans Open Food Facts et ses bases sœurs : Open Beauty Facts et Open Products Facts (licence ODbL).
 // Avec product_type=all, le serveur renvoie lui-même vers la bonne base.
 const ADRESSE = 'https://world.openfoodfacts.org/api/v2/product/';
-const CHAMPS = 'code,product_type,product_name,product_name_fr,brands,quantity,image_front_small_url,ingredients_text,ingredients_text_fr,ingredients,traces_tags,labels_tags';
+const CHAMPS = 'code,product_type,product_name,product_name_fr,brands,quantity,image_front_small_url,ingredients_text,ingredients_text_fr,ingredients,traces_tags,labels_tags,categories_tags';
 const DELAI_MS = 10000;
 
 export class HorsLigne extends Error {}
@@ -33,6 +33,7 @@ export function depuisOff(code, p) {
     ingredients: alleger(p.ingredients),
     traces: p.traces_tags ?? [],
     labels: p.labels_tags ?? [],
+    categories: (p.categories_tags ?? []).slice(-2),
     type: p.product_type ?? 'food',
     source: 'off',
   };

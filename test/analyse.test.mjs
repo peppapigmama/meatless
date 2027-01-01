@@ -194,3 +194,71 @@ test('étiquette étrangère : traduite, et jugée comme en français', async ()
   assert.equal(lire('Wheat flour, sugar, zorblax').verdict, 'doute');
   assert.equal(lire('farine de blé, sucre, sel, eau').langue, null);
 });
+
+// Produits du même genre (réponses simulées, aucun accès réseau)
+const { comparerSemblables } = await import('../js/semblables.js');
+const VEGAN = { profil: 'vegan', evite: ['viande', 'poisson', 'mer', 'lait', 'oeufs', 'miel', 'gelatine', 'presure', 'insectes'], strict: false };
+const faux = (n, categorie, texte) => Array.from({ length: n }, (_, i) => ({ code: categorie + i, categories: [categorie], ingredients_text_fr: texte }));
+const avecReponse = async (hits, produit) => {
+  const avant = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ count: hits.length, hits }) });
+  try { return await comparerSemblables({ type: 'food', marque: '', categories: [], id: 'x', ...produit }, VEGAN); } finally { globalThis.fetch = avant; }
+};
+test('produits du même genre : compte selon les choix', async () => {
+  const s = await avecReponse([...faux(18, 'gaufres', 'farine de blé, beurre, sucre'), ...faux(2, 'gaufres-vegan', 'farine de blé, sucre, sel')], { nom: 'Gaufrettes', categories: ['en:essai-un'] });
+  assert.deepEqual(s, { ok: 2, doute: 0, non: 18, total: 20 });
+});
+test('produits du même genre : un mot trop vague ne donne aucun pourcentage', async () => {
+  const hits = ['pain', 'riz', 'avoine'].flatMap((c) => faux(10, c, 'farine de blé, sel'));
+  assert.equal(await avecReponse(hits, { nom: 'Pain de mie complet' }), null);
+});
+test('produits du même genre : trop peu de listes, aucun pourcentage', async () => {
+  assert.equal(await avecReponse(faux(6, 'rare', 'sucre, sel'), { nom: 'Rareté', categories: ['en:essai-deux'] }), null);
+});
+test('ingrédient incertain : tendance quand elle est connue', () => {
+  const r = (texte) => analyser({ texte, enFrancais: true, ingredients: [], traces: [], labels: [], type: 'food' }, VEGAN).constats[0];
+  assert.equal(r('sucre, E471').vers, 'vegetal');
+  assert.equal(r('sucre, arômes').vers, undefined);
+});
+test('un doute levé par le label est expliqué, jamais caché', () => {
+  const r = pour('farine de blé, émulsifiant (E471), sel', vege, { labels: ['en:vegan'] });
+  assert.equal(r.verdict, 'ok');
+  assert.deepEqual(r.couverts.map((c) => c.ingredients), [['E471']]);
+  assert.equal(r.declare, 'vegan');
+  assert.equal(pour('farine de blé, sel', vege, { labels: ['en:vegan'] }).couverts.length, 0);
+});
+test('photo : la partie ingrédients est gardée sur une étiquette néerlandaise', async () => {
+  const { garderIngredients } = await import('../js/lecture.js');
+  assert.equal(garderIngredients('390 g Ingrediënten: tarwebloem, suiker. Kan melk bevatten. Ten minste houdbaar tot: zie'), 'tarwebloem, suiker. Kan melk bevatten.');
+});
+test('photo : le renvoi « ingrédients issus de l’agriculture biologique » n’est pas le début de la liste', async () => {
+  const { garderIngredients } = await import('../js/lecture.js');
+  assert.equal(garderIngredients('Ingrédients : farine de blé*, sel.\n* Ingrédients issus de l’agriculture biologique'), 'farine de blé*, sel. * Ingrédients issus de l’agriculture biologique');
+  assert.equal(garderIngredients('*Ingrédients biologiques\nIngrédients : lait, sel'), 'lait, sel');
+});
+test('photo : une liste à puces devient une liste à virgules', async () => {
+  const { garderIngredients } = await import('../js/lecture.js');
+  assert.equal(garderIngredients('Ingrédients :\nv lait entier\nV sucre\n✓ crème'), 'lait entier, sucre, crème');
+});
+test('photo : les mots mal lus sont réparés, jamais les vrais mots', async () => {
+  const { corrigerMots } = await import('../js/lecture.js');
+  const connus = new Set(['farine', 'lait', 'ecreme', 'tournesol', 'emulsifiant', 'seches', 'poules', 'vanille', 'vanilla']);
+  assert.equal(corrigerMots('Farine deblé, laitécrémé, toumesol, émulsifant, ceufs', connus), 'Farine de blé, lait écrémé, tournesol, émulsifiant, œufs');
+  assert.equal(corrigerMots('seiches, poulpes, crevettes', connus), 'seiches, poulpes, crevettes');
+  assert.equal(corrigerMots('vanillo', connus), 'vanillo'); // vanille ou vanilla ? on n'invente pas
+});
+test('chaque code E signalé a une explication', async () => {
+  const { expliquerCodes } = await import('../js/additifs.js');
+  const tout = { evite: Object.values(PROFILS).flatMap((p) => p.evite).concat('alcool', 'palme') };
+  const sans = [];
+  let signales = 0;
+  for (let n = 100; n < 1600; n += 1) for (const lettre of ['', 'a', 'b', 'c', 'e', 'g']) {
+    const code = `E${n}${lettre}`;
+    if (!pour(`sucre, ${code}, sel`, tout).constats.length) continue;
+    signales += 1;
+    if (!expliquerCodes([code]).length) sans.push(code);
+  }
+  assert.ok(signales > 50);
+  assert.deepEqual(sans, []);
+  assert.equal(expliquerCodes(['E 471', 'E471', 'E472e']).map((e) => e.code).join(), 'E471,E472e');
+});

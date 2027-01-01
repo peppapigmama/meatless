@@ -4,6 +4,8 @@ import { CATEGORIES, PROFILS } from './regles.js';
 import { lireImage, Scanner } from './scanner.js';
 import { lirePhoto, preparerLecture } from './lecture.js';
 import { chargerLexique, LANGUES, lexiquePret } from './traduction.js';
+import { expliquerCodes } from './additifs.js';
+import { comparerSemblables } from './semblables.js';
 import * as stockage from './stockage.js';
 
 const ecran = document.getElementById('ecran');
@@ -16,8 +18,11 @@ const VERDICTS = {
   ok: { titre: 'OK pour toi', icone: 'oui' },
   non: { titre: 'Pas pour toi', icone: 'non' },
   doute: { titre: 'À vérifier', icone: 'doute' },
+  vide: { titre: 'Liste manquante', icone: 'vide' }, // on ne sait rien : ce n'est pas un ingrédient douteux
 };
+const aspect = (r) => (r.sansListe && r.verdict === 'doute' ? 'vide' : r.verdict);
 const ICONES = {
+  vide: 'M6 3h9l4 4v14H6zM10 11h5M10 15h2',
   oui: 'M4 12.5 10 18 20 6.5',
   non: 'M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5',
   doute: 'M8 8.5a4 4 0 1 1 5.6 3.7c-1 .5-1.6 1.2-1.6 2.3M12 19v.1',
@@ -100,7 +105,7 @@ function dire(texte) {
 }
 
 function message(nomIcone, titre, texte, ...actions) {
-  return h('section', { classe: 'message' }, h('div', { classe: 'message-icone' }, icone(nomIcone)), h('h1', {}, titre), h('p', {}, texte), h('div', { classe: 'actions' }, ...actions));
+  return h('section', { classe: 'message' }, h('div', { classe: `message-icone ${nomIcone}` }, icone(nomIcone)), h('h1', {}, titre), h('p', {}, texte), h('div', { classe: 'actions' }, ...actions));
 }
 
 const bouton = (texte, onclick, classe = 'bouton') => h('button', { type: 'button', classe, onclick }, texte);
@@ -187,6 +192,70 @@ function choisirPhoto(surFichier) {
   entree.click();
 }
 
+const COINS = [['x1', 'y1', 'haut gauche'], ['x2', 'y1', 'haut droit'], ['x2', 'y2', 'bas droit'], ['x1', 'y2', 'bas gauche']];
+const ECART_MIN = 0.06;
+
+/** Montre la photo avec un cadre à ajuster : moins il y a de choses autour de la liste, mieux elle se lit. */
+function recadrer(photo, surLire, surReprendre) {
+  let image = photo;
+  let zone;
+  const toile = h('canvas', { role: 'img', 'aria-label': 'Ta photo' });
+  const cadre = h('div', { classe: 'decoupe-cadre' });
+  const placer = () => {
+    cadre.style.inset = `${zone.y1 * 100}% ${(1 - zone.x2) * 100}% ${(1 - zone.y2) * 100}% ${zone.x1 * 100}%`;
+  };
+  const bouger = (x, y, cx, cy) => {
+    const borner = (cle, v) => (cle.endsWith('1') ? Math.min(Math.max(0, v), zone[`${cle[0]}2`] - ECART_MIN) : Math.max(Math.min(1, v), zone[`${cle[0]}1`] + ECART_MIN));
+    zone[cx] = borner(cx, x);
+    zone[cy] = borner(cy, y);
+    placer();
+  };
+  cadre.append(...COINS.map(([cx, cy, nom]) => {
+    const coin = h('button', { type: 'button', classe: `coin ${cx} ${cy}`, 'aria-label': `Coin ${nom}, à déplacer avec les flèches` });
+    let prise = null;
+    coin.addEventListener('pointerdown', (e) => {
+      const r = toile.getBoundingClientRect();
+      coin.setPointerCapture(e.pointerId);
+      prise = { r, dx: zone[cx] - (e.clientX - r.left) / r.width, dy: zone[cy] - (e.clientY - r.top) / r.height };
+    });
+    coin.addEventListener('pointermove', (e) => {
+      if (prise) bouger((e.clientX - prise.r.left) / prise.r.width + prise.dx, (e.clientY - prise.r.top) / prise.r.height + prise.dy, cx, cy);
+    });
+    for (const fin of ['pointerup', 'pointercancel']) coin.addEventListener(fin, () => { prise = null; });
+    coin.addEventListener('keydown', (e) => {
+      const pas = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.02], ArrowDown: [0, 0.02] }[e.key];
+      if (!pas) return;
+      e.preventDefault();
+      bouger(zone[cx] + pas[0], zone[cy] + pas[1], cx, cy);
+    });
+    return coin;
+  }));
+  const dessiner = () => {
+    const echelle = Math.min(1, 1200 / Math.max(image.width, image.height));
+    toile.width = Math.round(image.width * echelle);
+    toile.height = Math.round(image.height * echelle);
+    toile.getContext('2d').drawImage(image, 0, 0, toile.width, toile.height);
+    zone = { x1: 0, y1: 0, x2: 1, y2: 1 };
+    placer();
+  };
+  const tourner = () => {
+    const echelle = Math.min(1, 4096 / Math.max(image.width, image.height));
+    const tournee = h('canvas', { width: Math.round(image.height * echelle), height: Math.round(image.width * echelle) });
+    const ctx = tournee.getContext('2d');
+    ctx.translate(tournee.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(image, 0, 0, tournee.height, tournee.width);
+    image = tournee;
+    dessiner();
+  };
+  dessiner();
+  return h('div', { classe: 'recadrage' },
+    h('p', {}, 'Tire les coins pour ne garder que la liste. Le texte doit être droit.'),
+    h('div', { classe: 'decoupe' }, toile, cadre),
+    bouton('Lire la liste', () => surLire(image, zone)),
+    h('div', { classe: 'rang' }, bouton('Tourner', tourner, 'bouton second'), bouton('Reprendre', surReprendre, 'bouton second')));
+}
+
 function ecranScan() {
   const moi = passage;
   const video = h('video', { muted: true, playsinline: '', 'aria-label': 'Image de la caméra' });
@@ -264,8 +333,8 @@ function ecranScan() {
 
 function garderLecteurHorsLigne() {
   const connexion = navigator.connection;
-  if (localStorage.getItem('meatless.lecteur') || !navigator.onLine || connexion?.saveData || !navigator.serviceWorker?.controller) return;
-  setTimeout(() => preparerLecture().then(() => localStorage.setItem('meatless.lecteur', '1')).catch(() => {}), 4000);
+  if (localStorage.getItem('meatless.lecteur') === '2' || !navigator.onLine || connexion?.saveData || !navigator.serviceWorker?.controller) return;
+  setTimeout(() => preparerLecture().then(() => localStorage.setItem('meatless.lecteur', '2')).catch(() => {}), 4000);
 }
 
 /* ---------- Résultat ---------- */
@@ -284,7 +353,7 @@ async function ecranProduit(id, scan) {
         if (!stockage.garderFiche(produit)) dire('Historique non enregistré : la mémoire est pleine.');
         fiche = stockage.lireFiche(id) ?? { produit, favori: false, date: Date.now() };
       } else if (!fiche) {
-        afficher('Produit inconnu', message('doute', 'Je ne connais pas ce produit', `Le code ${id} n’est pas dans la base. Prends la liste d’ingrédients en photo et je l’analyse.`,
+        afficher('Produit inconnu', message('vide', 'Je ne connais pas ce produit', `Le code ${id} n’est pas dans la base. Prends la liste d’ingrédients en photo et je l’analyse.`,
           bouton('Photo des ingrédients', () => aller(`#/texte/${id}`)), bouton('Scanner autre chose', () => aller('#/scan'), 'bouton second')));
         return;
       }
@@ -301,7 +370,15 @@ async function ecranProduit(id, scan) {
     history.replaceState({ chemin: `#/produit/${id}` }, '');
   }
   await attendreLexique();
-  if (moi === passage) montrerProduit(fiche, ancien, scan);
+  if (moi !== passage) return;
+  montrerProduit(fiche, ancien, scan);
+  if (lexiquePret()) return;
+  // Réseau lent : le lexique arrive après le résultat. On traduit alors la liste, sans bouger l'écran.
+  await chargerLexique(normaliser);
+  if (moi !== passage || !lexiquePret()) return;
+  const hauteur = scrollY;
+  montrerProduit(stockage.lireFiche(id) ?? fiche, ancien, false);
+  scrollTo(0, hauteur);
 }
 
 // Le lexique est sur le téléphone. S'il tarde, on affiche le résultat sans traduction.
@@ -313,7 +390,7 @@ function badge(nom, etat) {
 }
 
 function resumer(r) {
-  if (r.sansListe) return 'La liste d’ingrédients manque dans la base. Prends-la en photo sur l’emballage.';
+  if (r.sansListe) return 'La base n’a pas les ingrédients. Prends-les en photo sur l’emballage.';
   const forts = r.constats.filter((c) => c.compte);
   const cible = forts.filter((c) => c.niveau !== 'doute').length ? forts.filter((c) => c.niveau !== 'doute') : forts;
   const noms = [...new Set(cible.map(nomPrecis))];
@@ -323,17 +400,42 @@ function resumer(r) {
     const montres = tous.slice(0, 3);
     while (montres.length > 1 && montres.join(', ').length > 45) montres.pop();
     const reste = tous.length - montres.length;
-    return `Origine pas précisée : ${montres.join(', ')}${reste ? ` et ${reste} autre${reste > 1 ? 's' : ''}` : ''}.`;
+    const sens = !r.inconnus.length && new Set(cible.map((c) => c.vers)).size === 1 && cible[0].vers;
+    const debut = { vegetal: 'Plutôt végétal, sans certitude', animal: 'Plutôt animal, sans certitude' }[sens] ?? 'Origine pas précisée';
+    return `${debut} : ${montres.join(', ')}${reste ? ` et ${reste} autre${reste > 1 ? 's' : ''}` : ''}.`;
   }
   if (r.inconnus.length) return 'Je ne reconnais pas tous les ingrédients.';
+  if (r.couverts.length) return `Déclaré ${r.declare}, même si l’origine d’un ingrédient n’est pas écrite.`;
   return 'Je ne vois rien de ce que tu évites.';
+}
+
+const TENDANCES = { vegetal: 'Plutôt végétal', animal: 'Plutôt animal' };
+
+/** Pourcentages calculés sur les produits du même genre, quand la liste manque. */
+async function montrerSemblables(boite, phrase, produit, choix) {
+  const moi = passage;
+  const s = await comparerSemblables(produit, choix);
+  if (!s || moi !== passage) return;
+  const pour = (n) => Math.round((n / s.total) * 100);
+  const non = pour(s.non);
+  const ligne = (type, n, texte) => n > 0 && h('li', {}, h('span', { classe: `point ${type}` }), h('strong', {}, `${pour(n)} %`), ` ${texte}`);
+  const barre = h('div', { classe: 'part', 'aria-hidden': 'true' }, ['non', 'doute', 'ok'].filter((t) => s[t]).map((t) => {
+    const el = h('span', { classe: t });
+    el.style.flexGrow = s[t];
+    return el;
+  }));
+  boite.replaceChildren(h('h2', {}, 'Produits du même genre'), barre,
+    h('ul', { classe: 'parts' }, ligne('non', s.non, 'contiennent ce que tu évites'), ligne('doute', s.doute, 'sont à vérifier'), ligne('ok', s.ok, 'sont OK pour toi')),
+    h('p', { classe: 'note' }, `Calculé sur ${s.total} produits qui ont une liste. C’est un indice, pas une preuve : regarde l’étiquette.`));
+  if (non >= 80) phrase.textContent = 'Probablement pas pour toi : les produits du même genre contiennent presque tous ce que tu évites.';
+  else if (pour(s.ok) >= 80) phrase.textContent = 'Probablement OK : les produits du même genre le sont presque tous. Vérifie l’étiquette.';
 }
 
 function montrerProduit(fiche, ancien, anime) {
   const { produit } = fiche;
   const choix = stockage.lireChoix();
   const r = analyser(produit, choix);
-  const v = VERDICTS[r.verdict];
+  const v = VERDICTS[aspect(r)];
   const evites = new Set(choix.evite);
 
   const favori = h('button', { type: 'button', classe: 'favori', 'aria-pressed': String(fiche.favori), onclick: () => {
@@ -342,18 +444,24 @@ function montrerProduit(fiche, ancien, anime) {
     dire(oui ? 'Ajouté aux favoris' : 'Retiré des favoris');
   } }, icone('coeur'), h('span', { classe: 'cache' }, 'Favori'));
 
-  const raison = (niveau, etiquette, titre, quoi, detail) => h('li', { classe: `raison ${niveau}` },
+  const raison = (niveau, etiquette, titre, quoi, detail, ingredients = []) => h('li', { classe: `raison ${niveau}` },
     h('div', { classe: 'raison-tete' }, h('strong', {}, titre), h('span', { classe: 'niveau' }, etiquette)),
     quoi && h('p', { classe: 'quoi' }, quoi),
+    expliquerCodes(ingredients).map((e) => h('p', { classe: 'code-e' }, h('strong', {}, e.code), ` : ${e.nom}. ${majuscule(e.role)}.`)),
     h('p', { classe: 'detail' }, detail));
   const raisons = r.constats.filter((c) => c.niveau !== 'trace').map((c) => (c.niveau === 'oui'
-    ? raison('oui', 'Présent', majuscule(nomPrecis(c)), c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison)
+    ? raison('oui', 'Présent', majuscule(nomPrecis(c)), c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison, c.ingredients)
     : c.ingredients.length > 3
-      ? raison('doute', 'Peut-être', `${c.ingredients.length} ingrédients à vérifier`, c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison)
-      : raison('doute', 'Peut-être', c.ingredients.map(adoucir).map(majuscule).join(', '), null, c.raison)));
+      ? raison('doute', TENDANCES[c.vers] ?? 'Peut-être', `${c.ingredients.length} ingrédients à vérifier`, c.ingredients.map(adoucir).map(majuscule).join(', '), c.raison, c.ingredients)
+      : raison('doute', TENDANCES[c.vers] ?? 'Peut-être', c.ingredients.map(adoucir).map(majuscule).join(', '), null, c.raison, c.ingredients)));
   if (r.inconnus.length) {
     raisons.push(raison('doute', 'À lire', 'Ingrédients non reconnus', r.inconnus.slice(0, 8).map(adoucir).join(', ') + (r.inconnus.length > 8 ? '…' : ''),
       'Un mot mal écrit ou absent de mon lexique. Vérifie-le sur l’étiquette.'));
+  }
+  const couverts = [...new Set(r.couverts.flatMap((c) => c.ingredients.map(adoucir).map(majuscule)))];
+  if (couverts.length) {
+    raisons.push(raison('trace', `Déclaré ${r.declare}`, couverts.join(', '), null,
+      `Peut être d’origine animale, mais ce produit est déclaré ${r.declare} dans la base Open Food Facts. Pour être sûr, regarde le paquet.`, couverts));
   }
   const traces = [...new Set(r.constats.filter((c) => c.niveau === 'trace').map((c) => nomCategorie(c.cat).toLowerCase()))];
   if (traces.length) {
@@ -366,7 +474,8 @@ function montrerProduit(fiche, ancien, anime) {
     const cat = m.cats?.find((c) => evites.has(c.cat));
     // Un ingrédient animal que la personne mange est aussi surligné, dans une couleur neutre.
     const autre = m.cats?.some((c) => c.niveau === 'oui' && CATEGORIES.find((x) => x.id === c.cat).animal) ? 'trace' : null;
-    const niveau = cat?.niveau ?? (m.inconnu && r.inconnus.length ? 'doute' : autre);
+    const couvert = cat?.niveau === 'doute' && r.couverts.some((c) => c.cat === cat.cat);
+    const niveau = (couvert ? 'trace' : cat?.niveau) ?? (m.inconnu && r.inconnus.length ? 'doute' : autre);
     const [, debut, origine, fin] = m.texte.match(/^(\s*)(.*?)(\s*)$/s);
     const brut = (enFrancais && m.fr) || origine;
     const mot = toutEnMajuscules ? adoucir(brut) : brut;
@@ -381,20 +490,23 @@ function montrerProduit(fiche, ancien, anime) {
     basculer.textContent = enFrancais ? 'Voir le texte de l’étiquette' : 'Voir en français';
   }, 'bouton texte');
   const traduction = r.langue && h('div', { classe: 'traduction' },
-    h('p', { classe: 'note' }, r.langue === 'inci' ? 'Les noms compliqués que je connais sont en français.' : `Traduit de ${LANGUES[r.langue]}. Les mots que je ne connais pas restent comme sur l’étiquette.`), basculer);
+    h('p', { classe: 'note' }, r.langue === 'inci' ? 'Les noms compliqués que je connais sont en français.' : `${`Traduit de ${LANGUES[r.langue]}`.replace(/de le /, 'du ')}. Les mots que je ne connais pas restent comme sur l’étiquette.`), basculer);
 
+  const phrase = h('p', {}, resumer(r));
+  const semblables = r.sansListe && h('section', { classe: 'semblables', role: 'status' });
   const image = produit.image && h('img', { src: produit.image, alt: '', width: '72', height: '72', onerror: (e) => e.target.remove() });
   afficher(`${v.titre} : ${produit.nom}`,
     h('article', { classe: 'resultat' },
-      h('header', { classe: `verdict ${r.verdict}${anime ? ' arrive' : ''}` },
+      h('header', { classe: `verdict ${aspect(r)}${anime ? ' arrive' : ''}` },
         h('div', { classe: 'verdict-haut' }, icone(v.icone), favori),
         h('h1', {}, v.titre),
-        h('p', {}, resumer(r))),
+        phrase),
       h('div', { classe: 'produit' }, image,
         h('div', {}, h('h2', {}, majuscule(produit.nom)), h('p', { classe: 'detail' }, [produit.marque.toLowerCase() !== produit.nom.toLowerCase() && produit.marque, produit.quantite?.replace(/ /g, '\u00a0')].filter(Boolean).join(', ')))),
-      h('ul', { classe: 'badges' }, badge('Vegan', r.vegan), badge('Végétarien', r.vegetarien)),
+      h('ul', { classe: `badges ${aspect(r)}` }, badge('Vegan', r.vegan), badge('Végétarien', r.vegetarien)),
       ancien && h('p', { classe: 'note' }, `Sans réseau : fiche enregistrée le ${new Date(fiche.date).toLocaleDateString('fr-FR')}.`),
-      raisons.length > 0 && h('section', {}, h('h2', {}, 'Ce qui peut bloquer'), h('ul', { classe: 'raisons' }, raisons)),
+      semblables,
+      raisons.length > 0 && h('section', {}, h('h2', {}, r.verdict === 'ok' ? 'À savoir' : 'Ce qui peut bloquer'), h('ul', { classe: 'raisons' }, raisons)),
       r.autres.length > 0 && h('p', { classe: 'note' }, `Aussi d’origine animale, mais tu en manges : ${r.autres.map((c) => nomCategorie(c.cat).toLowerCase()).join(', ')}.`),
       r.morceaux.length > 0 && h('section', {}, h('h2', {}, 'La liste complète'), etiquette, traduction),
       r.cosmetique && !r.sansListe && h('p', { classe: 'note' }, 'Je regarde seulement les ingrédients, pas les tests sur les animaux. L’étiquette ne dit pas de quoi est fait le parfum.'),
@@ -403,6 +515,7 @@ function montrerProduit(fiche, ancien, anime) {
       r.sansListe && bouton('Photo des ingrédients', () => aller(`#/texte/${produit.id}`)),
       bouton('Scanner un autre', () => aller('#/scan'), r.sansListe ? 'bouton second' : 'bouton'),
       !r.sansListe && bouton('Corriger la liste', () => aller(`#/texte/${produit.id}`), 'bouton second')));
+  if (semblables) montrerSemblables(semblables, phrase, produit, choix);
 }
 
 /* ---------- Photo ou saisie des ingrédients ---------- */
@@ -416,23 +529,44 @@ function ecranTexte(id) {
   nom.value = existant && existant.nom !== 'Produit sans nom' ? existant.nom : '';
   const etat = h('p', { classe: 'note', role: 'status' });
   const erreur = h('p', { classe: 'erreur', role: 'alert' });
-  const photo = bouton('Prendre la photo', () => choisirPhoto(async (fichier) => {
-    erreur.textContent = '';
+  const atelier = h('div', { hidden: true });
+  const ILLISIBLE = 'Je n’arrive pas à lire cette photo. Cadre seulement la liste, bien à plat et bien éclairée.';
+  const fermerAtelier = () => { atelier.replaceChildren(); atelier.hidden = true; photo.hidden = false; mettreEnAvant(); };
+  const lire = async (image, cadre) => {
+    fermerAtelier();
     photo.disabled = true;
-    etat.textContent = 'Je prépare la lecture…';
+    etat.textContent = 'Je prépare la lecture… La première fois, c’est plus long.';
     try {
-      const texte = await lirePhoto(fichier, (p) => { etat.textContent = `Je lis la photo : ${Math.round(p * 100)} %`; });
+      const { texte, douteux } = await lirePhoto(image, (p) => { etat.textContent = `Je lis la photo : ${Math.round(p * 100)} %`; }, cadre);
       if (moi !== passage) return;
       if (texte.length < 5) throw new Error('vide');
       zone.value = texte;
       mettreEnAvant();
-      etat.textContent = 'Relis et corrige les mots mal lus avant d’analyser.';
+      etat.textContent = douteux
+        ? 'Beaucoup de mots sont mal lus. Reprends la photo de plus près, ou corrige la liste avant d’analyser.'
+        : 'Relis et corrige les mots mal lus avant d’analyser.';
       zone.focus();
+      zone.setSelectionRange(0, 0); // on relit depuis le début
+      zone.scrollTop = 0;
     } catch {
       etat.textContent = '';
-      erreur.textContent = 'Je n’arrive pas à lire cette photo. Cadre seulement la liste, bien à plat et bien éclairée.';
+      erreur.textContent = ILLISIBLE;
     } finally { photo.disabled = false; }
-  }), zone.value ? 'bouton second' : 'bouton');
+  };
+  const prendrePhoto = () => choisirPhoto(async (fichier) => {
+    erreur.textContent = '';
+    etat.textContent = '';
+    try {
+      const image = await createImageBitmap(fichier);
+      if (moi !== passage) return;
+      atelier.replaceChildren(recadrer(image, lire, prendrePhoto));
+      atelier.hidden = false;
+      photo.hidden = true;
+      boutonAnalyser.className = 'bouton second';
+      atelier.scrollIntoView({ block: 'start' });
+    } catch { erreur.textContent = ILLISIBLE; }
+  });
+  const photo = bouton('Prendre la photo', prendrePhoto, zone.value ? 'bouton second' : 'bouton');
   const boutonAnalyser = h('button', { type: 'submit', classe: zone.value ? 'bouton' : 'bouton second' }, 'Analyser');
   let effacee = '';
   const effacer = bouton('Effacer la liste', () => {
@@ -467,8 +601,8 @@ function ecranTexte(id) {
   };
 
   afficher('Ingrédients',
-    h('header', { classe: 'entete' }, h('h1', {}, 'La liste d’ingrédients'), h('p', {}, 'Cadre seulement la liste. La photo est lue sur ton téléphone et n’est envoyée nulle part.')),
-    h('form', { classe: 'formulaire', onsubmit: envoyer }, photo, etat,
+    h('header', { classe: 'entete' }, h('h1', {}, 'La liste d’ingrédients'), h('p', {}, 'Approche-toi jusqu’à ce que les lettres soient grandes et nettes. La photo est lue sur ton téléphone et n’est envoyée nulle part.')),
+    h('form', { classe: 'formulaire', onsubmit: envoyer }, photo, atelier, etat,
       h('label', { for: 'liste' }, existant?.texte ? 'La liste' : 'Ou tape la liste'), zone, effacer,
       h('label', { for: 'nom' }, 'Nom du produit (facultatif)'), nom, erreur,
       boutonAnalyser));
@@ -493,7 +627,7 @@ async function ecranHistorique(favoris) {
   const onglet = (texte, chemin, actif) => h('a', { href: chemin, 'aria-current': actif ? 'page' : undefined }, texte);
   const jours = new Map();
   for (const { produit, date } of fiches) {
-    const v = VERDICTS[analyser(produit, choix).verdict];
+    const v = VERDICTS[aspect(analyser(produit, choix))];
     const type = Object.keys(VERDICTS).find((k) => VERDICTS[k] === v);
     const ligne = h('li', {}, h('a', { classe: 'ligne', href: `#/produit/${produit.id}` },
       h('span', { classe: `pastille ${type}` }, icone(v.icone)),

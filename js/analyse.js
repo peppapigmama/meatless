@@ -105,10 +105,10 @@ export function inspecter(produit) {
   const langue = traduire(morceaux, { ingredients: produit.ingredients, cosmetique, normaliser });
   const constats = [];
   const inconnus = [];
-  const ajouter = (cat, niveau, ingredient, raison) => {
+  const ajouter = (cat, niveau, ingredient, raison, vers) => {
     const nom = ingredient.replace(/^\s*(moins de |[<>]\s*)?\d[\d.,]*\s*(-\s*<?\s*\d[\d.,]*\s*)?%\s*/i, '').trim() || ingredient.trim();
     const deja = constats.find((c) => c.cat === cat && c.niveau === niveau && c.raison === raison);
-    if (!deja) constats.push({ cat, niveau, raison, ingredients: [nom] });
+    if (!deja) constats.push({ cat, niveau, raison, vers, ingredients: [nom] });
     else if (!deja.ingredients.some((i) => normaliser(i) === normaliser(nom))) deja.ingredients.push(nom);
   };
 
@@ -129,7 +129,7 @@ export function inspecter(produit) {
       if (r.sur === 'doute' && (surs.has(r.cat) || m.trace)) continue;
       const niveau = m.trace ? 'trace' : selonTeinte ? 'doute' : r.sur;
       m.cats.push({ cat: r.cat, niveau });
-      ajouter(r.cat, niveau, m.trace ? nomTrace(nomAffiche) : nomAffiche, m.trace ? 'Traces possibles, signalées par le fabricant.' : selonTeinte && r.sur === 'oui' ? `${r.raison} Présent selon la teinte ou la version.` : r.raison);
+      ajouter(r.cat, niveau, m.trace ? nomTrace(nomAffiche) : nomAffiche, m.trace ? 'Traces possibles, signalées par le fabricant.' : selonTeinte && r.sur === 'oui' ? `${r.raison} Présent selon la teinte ou la version.` : r.raison, r.vers);
     }
     const annonceUneListe = /[([:]/.test(m.sep);
     if (!regles.length && !m.trace && !annonceUneListe && !estVide(m.norme) && !NOTE.test(m.norme) && !(cosmetique && NOTE_COSMETIQUE.test(m.norme)) && !estConnu(m.norme, cosmetique) && !(traduit && (m.sorte !== 'verifier' || estConnu(traduit)))) {
@@ -150,7 +150,7 @@ export function inspecter(produit) {
     for (const r of regles) {
       if (r.sur === 'oui' && !certain.has(r.cat)) ajouter(r.cat, 'oui', nom, r.raison);
       // Texte en français : nos règles l'ont déjà lu. Sinon, on garde aussi les doutes d'Open Food Facts.
-      if (r.sur === 'doute' && !produit.enFrancais && !certain.has(r.cat)) ajouter(r.cat, 'doute', nom, r.raison);
+      if (r.sur === 'doute' && !produit.enFrancais && !certain.has(r.cat)) ajouter(r.cat, 'doute', nom, r.raison, r.vers);
     }
     if (f.vegan === 'no' && !regles.some((r) => ANIMALES.has(r.cat))) {
       const cat = f.vegetarian === 'yes' ? 'lait' : 'viande';
@@ -192,7 +192,8 @@ function juger(vue, labels, evite, strict = false) {
   let verdict = 'ok';
   if (constats.some((c) => c.compte && c.niveau === 'doute') || inconnus.length || (vue.sansListe && evites.size)) verdict = 'doute';
   if (constats.some((c) => c.compte && c.niveau !== 'doute')) verdict = 'non';
-  return { verdict, constats, inconnus };
+  const couverts = vue.constats.filter((c) => c.niveau === 'doute' && leves.has(c.cat) && evites.has(c.cat));
+  return { verdict, constats, inconnus, couverts };
 }
 
 /** Résultat complet pour une personne : verdict, raisons, badges vegan et végétarien. */
@@ -208,6 +209,9 @@ export function analyser(produit, choix) {
     constats: pourMoi.constats.filter((c) => evites.has(c.cat)).sort((a, b) => ordre[a.niveau] - ordre[b.niveau]),
     autres: pourMoi.constats.filter((c) => !evites.has(c.cat) && ANIMALES.has(c.cat) && c.niveau === 'oui'),
     inconnus: pourMoi.inconnus,
+    // Ingrédients douteux, mais acceptés parce que le produit est déclaré vegan ou végétarien.
+    couverts: pourMoi.couverts,
+    declare: labels.includes('en:vegan') ? 'vegan' : 'végétarien',
     morceaux: vue.morceaux,
     langue: vue.langue,
     sansListe: vue.sansListe,
